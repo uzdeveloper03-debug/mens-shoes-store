@@ -1,13 +1,23 @@
-from contextlib import asynccontextmanager
 
+import asyncio
+import logging
+from contextlib import asynccontextmanager, suppress
+
+from aiogram import Bot
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from app.bot import dp
 from app.config import settings
 from app.database import SessionLocal
 from app.models import Product
 from app.routers import admin, store
+
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
 
 STARTER_PRODUCTS = [
     {
@@ -56,11 +66,56 @@ STARTER_PRODUCTS = [
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     settings.upload_dir.mkdir(parents=True, exist_ok=True)
+
+    # Добавляем демонстрационные товары, только если каталог пустой.
     with SessionLocal() as db:
         if db.query(Product).count() == 0:
-            db.add_all(Product(**product) for product in STARTER_PRODUCTS)
+            db.add_all(
+                Product(**product)
+                for product in STARTER_PRODUCTS
+            )
             db.commit()
-    yield
+
+    bot = None
+    polling_task = None
+
+    # Запускаем Telegram-бота, если указан BOT_TOKEN.
+    if settings.bot_token:
+        bot = Bot(token=settings.bot_token)
+
+        try:
+            # Отключаем webhook перед запуском polling.
+            await bot.delete_webhook(drop_pending_updates=False)
+
+            polling_task = asyncio.create_task(
+                dp.start_polling(
+                    bot,
+                    handle_signals=False,
+                )
+            )
+
+            logger.info("Telegram bot polling started")
+
+        except Exception:
+            await bot.session.close()
+            raise
+    else:
+        logger.warning("BOT_TOKEN is not configured. Telegram bot was not started.")
+
+    try:
+        yield
+    finally:
+        # Останавливаем бота при завершении FastAPI.
+        if polling_task:
+            polling_task.cancel()
+
+            with suppress(asyncio.CancelledError):
+                await polling_task
+
+        if bot:
+            await bot.session.close()
+
+        logger.info("Application shutdown complete")
 
 
 app = FastAPI(
@@ -69,14 +124,30 @@ app = FastAPI(
     description="Backend for the SŌL Telegram Mini App.",
     lifespan=lifespan,
 )
-app.mount("/uploads", StaticFiles(directory=settings.upload_dir, check_dir=False), name="uploads")
+
+
+app.mount(
+    "/uploads",
+    StaticFiles(
+        directory=settings.upload_dir,
+        check_dir=False,
+    ),
+    name="uploads",
+)
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
     allow_credentials=False,
     allow_methods=["GET", "POST", "PATCH", "DELETE"],
-    allow_headers=["Content-Type", "X-Telegram-Init-Data"],
+    allow_headers=[
+        "Content-Type",
+        "X-Telegram-Init-Data",
+    ],
 )
+
+
 app.include_router(store.router, prefix="/api")
 app.include_router(admin.router, prefix="/api")
 
