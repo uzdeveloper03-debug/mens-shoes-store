@@ -46,6 +46,11 @@ class StoreOrder(Base):
     payment_status: Mapped[str] = mapped_column(
         String(24), default="pending", server_default="pending", nullable=False
     )
+    tolovgo_order_id: Mapped[int | None] = mapped_column(BigInteger, unique=True, nullable=True)
+    tolovgo_pay_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    tolovgo_payment_created_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     status: Mapped[str] = mapped_column(
         String(24), default="new", server_default="new", nullable=False
     )
