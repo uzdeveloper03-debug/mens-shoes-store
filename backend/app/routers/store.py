@@ -274,13 +274,20 @@ async def tolovgo_callback(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="Callback is not a paid event")
 
     order = db.scalar(
-        select(StoreOrder).where(StoreOrder.tolovgo_order_id == external_order_id)
+        select(StoreOrder)
+        .where(StoreOrder.tolovgo_order_id == external_order_id)
+        .with_for_update()
     )
     if order is None:
         raise HTTPException(status_code=404, detail="Local order not found")
 
     if callback_amount != order.total_amount:
         raise HTTPException(status_code=409, detail="Callback amount does not match the order")
+
+    # A repeated callback for an already-paid order is safe to acknowledge.
+    # The row lock prevents concurrent duplicate callbacks from racing.
+    if order.payment_status == "paid":
+        return {"ok": True, "duplicate": True}
 
     provider = await _get_tolovgo_status(external_order_id)
     provider_status = str(provider.get("status", ""))
@@ -289,7 +296,7 @@ async def tolovgo_callback(request: Request, db: Session = Depends(get_db)):
     if provider_status != "paid":
         raise HTTPException(status_code=409, detail="TolovGo has not confirmed the payment")
     db.commit()
-    return {"ok": True}
+    return {"ok": True, "duplicate": False}
 
 
 @router.get("/admin/access-check", include_in_schema=False)
