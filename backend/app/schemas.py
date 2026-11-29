@@ -22,7 +22,7 @@ class ProductBase(BaseModel):
     @field_validator("image_url")
     @classmethod
     def validate_image_url(cls, value: str) -> str:
-        if value.startswith("/uploads/"):
+        if value.startswith(("/uploads/", "/api/media/")):
             return value
         if not value.startswith(("https://", "http://")):
             raise ValueError("Укажите URL изображения или загрузите файл")
