@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import get_db
 from app.dependencies import require_admin
-from app.models import Product, StoreOrder
+from app.models import Product, RegisteredUser, StoreOrder
 from app.schemas import OrderCreate, OrderRead, ProductRead, SessionRead
 from app.security import TelegramUser, get_current_user
 
@@ -116,6 +116,17 @@ def get_session(
     db: Session = Depends(get_db),
 ):
     from app.models import AdminAccount
+
+    registered = db.get(RegisteredUser, user.telegram_id)
+    now = datetime.now(timezone.utc)
+    if registered is None:
+        registered = RegisteredUser(telegram_id=user.telegram_id, first_name=user.telegram_name, username=user.username, created_at=now, last_seen_at=now)
+        db.add(registered)
+    else:
+        registered.first_name = user.telegram_name
+        registered.username = user.username
+        registered.last_seen_at = now
+    db.commit()
 
     is_owner = settings.owner_telegram_id == user.telegram_id
     is_admin = is_owner or db.scalar(
