@@ -239,3 +239,94 @@ button:disabled { cursor: not-allowed; opacity: .48; }
   .sheet-content { padding: 22px 22px max(26px, env(safe-area-inset-bottom)); }
   .sheet-content h2 { font-size: 23px; }
 }
+
+
+/* QADAM SHOP — emerald glass visual refresh.
+   Presentation-only overrides: existing components and behavior stay unchanged. */
+:root {
+  --surface: #101311;
+  --surface-raised: #171b18;
+  --ink: #f4f7f4;
+  --muted: #a0aaa2;
+  --line: rgba(255,255,255,.12);
+  --green: #19e653;
+  --green-ink: #061108;
+}
+html, body {
+  background:
+    radial-gradient(ellipse at 88% 18%, rgba(0, 224, 72, .12), transparent 34%),
+    radial-gradient(ellipse at 8% 72%, rgba(0, 190, 65, .07), transparent 32%),
+    #050706;
+}
+.app-shell {
+  background:
+    radial-gradient(ellipse at 100% 0%, rgba(16, 220, 75, .08), transparent 28%),
+    linear-gradient(145deg, rgba(255,255,255,.018), transparent 42%);
+}
+.topbar {
+  background: rgba(5, 7, 6, .88);
+  border-bottom-color: rgba(25,230,83,.16);
+}
+.brand span, .shop-heading h1 em { text-shadow: 0 0 22px rgba(25,230,83,.32); }
+.search-box, .product-image, .cart-thumb, .profile-card, .history-card,
+.admin-card, .product-editor, .admin-managers, .stats-grid article,
+.order-success, .sheet, .size-chip, .secondary-button, .icon-button {
+  background-color: rgba(18, 23, 20, .88);
+  border-color: rgba(255,255,255,.12);
+}
+.search-box, .profile-card, .history-card, .admin-card, .product-editor,
+.admin-managers, .stats-grid article, .order-success {
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.045), 0 12px 34px rgba(0,0,0,.22);
+}
+.product-image {
+  border: 1px solid rgba(255,255,255,.10);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 10px 28px rgba(0,0,0,.24);
+}
+.filter.active, .primary-button, .size-chip.selected {
+  box-shadow: 0 0 18px rgba(25,230,83,.18);
+}
+.quick-add { border-top-color: rgba(25,230,83,.22); }
+.bottom-nav {
+  background: rgba(8, 11, 9, .88);
+  border-color: rgba(25,230,83,.30);
+  box-shadow: 0 -10px 42px rgba(0,0,0,.55), 0 0 26px rgba(25,230,83,.06);
+}
+.nav-item.active { text-shadow: 0 0 15px rgba(25,230,83,.32); }
+.overlay { background: rgba(0,0,0,.78); }
+.sheet {
+  background:
+    radial-gradient(ellipse at 100% 0%, rgba(25,230,83,.10), transparent 36%),
+    #0c100d;
+  box-shadow: -18px 0 60px rgba(0,0,0,.62);
+}
+.close-button, .quantity button {
+  border-color: rgba(25,230,83,.22);
+  background: rgba(20,26,21,.92);
+}
+.toast {
+  border-color: rgba(25,230,83,.34);
+  background: rgba(13,19,14,.96);
+  box-shadow: 0 10px 35px rgba(0,0,0,.5), 0 0 20px rgba(25,230,83,.08);
+}
+.checkout-form input, .checkout-form select,
+.product-editor input:not([type="checkbox"]):not([type="file"]),
+.product-editor select, .admin-managers input, .status-field select,
+.product-editor textarea {
+  border-color: rgba(255,255,255,.14);
+  background: rgba(9,13,10,.92);
+}
+.admin-tabs button.active { text-shadow: 0 0 12px rgba(25,230,83,.28); }
+.product-tag {
+  border-color: rgba(25,230,83,.25);
+  background: rgba(4,8,5,.78);
+  backdrop-filter: blur(10px);
+}
+.primary-button:hover:not(:disabled) {
+  filter: brightness(1.12);
+  box-shadow: 0 0 24px rgba(25,230,83,.25);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .primary-button, .secondary-button, .filter, .nav-item, .header-cart {
+    transition: background .2s ease, border-color .2s ease, color .2s ease, box-shadow .2s ease, transform .16s ease;
+  }
+}
