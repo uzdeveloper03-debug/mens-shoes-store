@@ -1,6 +1,4 @@
-import hashlib
-import time
-from uuid import uuid4
+import httpx
 
 import httpx
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
@@ -51,49 +49,32 @@ async def upload_product_image(
     if not validate_signature(content):
         raise HTTPException(status_code=415, detail="Файл не является корректным изображением")
 
-    if not all((settings.cloudinary_cloud_name, settings.cloudinary_api_key, settings.cloudinary_api_secret)):
+    if not settings.bot_token or not settings.telegram_media_chat_id:
         raise HTTPException(
             status_code=503,
-            detail="Постоянное хранилище изображений не настроено. Добавьте Cloudinary в Environment Render.",
+            detail="Не настроен Telegram-канал для хранения фотографий. Добавьте TELEGRAM_MEDIA_CHAT_ID в Render.",
         )
-
-    timestamp = int(time.time())
-    public_id = uuid4().hex
-    signed_params = {
-        "folder": CLOUDINARY_FOLDER,
-        "public_id": public_id,
-        "timestamp": timestamp,
-    }
-    signature_base = "&".join(
-        f"{key}={signed_params[key]}" for key in sorted(signed_params)
-    ) + settings.cloudinary_api_secret
-    signature = hashlib.sha1(signature_base.encode("utf-8")).hexdigest()
-    form_data = {
-        **{key: str(value) for key, value in signed_params.items()},
-        "api_key": settings.cloudinary_api_key,
-        "signature": signature,
-    }
 
     try:
         async with httpx.AsyncClient(timeout=30) as client:
             response = await client.post(
-                CLOUDINARY_UPLOAD_URL.format(cloud_name=settings.cloudinary_cloud_name),
-                data=form_data,
-                files={"file": (f"{public_id}{extension}", content, image.content_type)},
+                f"https://api.telegram.org/bot{settings.bot_token}/sendDocument",
+                data={"chat_id": settings.telegram_media_chat_id},
+                files={"document": (f"product{extension}", content, image.content_type)},
             )
             response.raise_for_status()
             payload = response.json()
     except (httpx.HTTPError, ValueError):
         raise HTTPException(
             status_code=502,
-            detail="Не удалось сохранить изображение в Cloudinary. Проверьте настройки хранилища.",
+            detail="Telegram не смог сохранить фотографию. Проверьте канал и права бота.",
         ) from None
 
-    image_url = payload.get("secure_url") if isinstance(payload, dict) else None
-    if not isinstance(image_url, str) or not image_url.startswith("https://"):
-        raise HTTPException(status_code=502, detail="Cloudinary вернул некорректную ссылку на изображение")
-    return {"image_url": image_url}
-
+    document = payload.get("result", {}).get("document", {}) if isinstance(payload, dict) else {}
+    file_id = document.get("file_id") if isinstance(document, dict) else None
+    if payload.get("ok") is not True or not isinstance(file_id, str):
+        raise HTTPException(status_code=502, detail="Telegram вернул некорректный ответ при сохранении фотографии")
+    return {"image_url": f"/api/media/{file_id}"}
 
 @router.get("/products", response_model=list[ProductRead])
 def list_all_products(
