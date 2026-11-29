@@ -31,16 +31,20 @@ class StoreSchemaTests(unittest.TestCase):
             )
 
     def test_uploaded_image_paths_are_valid_product_images(self):
-        product = ProductCreate(
-            name="Кеды",
-            description="Кожаные кеды",
-            price=500000,
-            image_url="/uploads/4fbc2b1f.png",
-            category="Спортивная",
-            colors=["Белый"],
-            sizes=[42],
-        )
-        self.assertEqual(product.image_url, "/uploads/4fbc2b1f.png")
+        for image_url in (
+            "/uploads/4fbc2b1f.png",
+            "/api/media/AgACAgIAAxkBA-example-file-id",
+        ):
+            product = ProductCreate(
+                name="Кеды",
+                description="Кожаные кеды",
+                price=500000,
+                image_url=image_url,
+                category="Спортивная",
+                colors=["Белый"],
+                sizes=[42],
+            )
+            self.assertEqual(product.image_url, image_url)
 
         with self.assertRaises(ValidationError):
             ProductCreate(
