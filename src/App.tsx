@@ -289,8 +289,8 @@ function App() {
   return (
     <main className="app-shell">
       <header className="topbar">
-        <button className="brand" onClick={() => setPage("shop")} aria-label="SŌL — магазин">
-          SŌL<span>.</span>
+        <button className="brand" onClick={() => setPage("shop")} aria-label="QADAM — магазин">
+          QADAM<span>.</span>
         </button>
         <span className="topbar-caption">МУЖСКАЯ ОБУВЬ · ТАШКЕНТ</span>
         <button className="header-cart" onClick={() => setPage("cart")} aria-label={`Корзина, ${itemCount} товаров`}>
@@ -340,7 +340,7 @@ function App() {
               {visibleProducts.map((product) => (
                 <article className="product-card" key={product.id}>
                   <button className="product-image" onClick={() => openProduct(product)} aria-label={`Подробнее: ${product.name}`}>
-                    {product.image_url ? <img src={product.image_url} alt={product.name} loading="lazy" /> : <div className="image-placeholder">SŌL</div>}
+                    {product.image_url ? <img src={product.image_url} alt={product.name} loading="lazy" /> : <div className="image-placeholder">QADAM</div>}
                     <span className="product-tag">{product.category}</span>
                     <span className="image-arrow"><Icon name="arrow" size={16} /></span>
                   </button>
@@ -632,7 +632,7 @@ function AdminPanel({
     <section className="page-content inner-page admin-page">
       <div className="admin-title">
         <button className="icon-button" onClick={onBack} aria-label="Назад"><Icon name="back" /></button>
-        <div><p className="eyebrow"><span /> SŌL · УПРАВЛЕНИЕ</p><h1>Админ.</h1></div>
+        <div><p className="eyebrow"><span /> QADAM · УПРАВЛЕНИЕ</p><h1>Админ.</h1></div>
         <span className="admin-role">{session.is_owner ? "Владелец" : "Администратор"}</span>
       </div>
       <nav className="admin-tabs">
