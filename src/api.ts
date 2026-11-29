@@ -30,7 +30,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     headers.set("Content-Type", "application/json");
   }
 
-  const response = await fetch(path, { ...options, headers });
+  const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? "";
+const response = await fetch(`${apiBaseUrl}${path}`, { ...options, headers });
   if (!response.ok) {
     const body: unknown = await response.json().catch(() => null);
     const detail =
