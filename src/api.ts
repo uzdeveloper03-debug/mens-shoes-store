@@ -46,9 +46,24 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const response = await fetch(`${apiBaseUrl}${path}`, { ...options, headers });
   if (!response.ok) {
     const body: unknown = await response.json().catch(() => null);
-    const detail =
+    const rawDetail =
       typeof body === "object" && body !== null && "detail" in body
-        ? String(body.detail)
+        ? body.detail
+        : null;
+    const detail = Array.isArray(rawDetail)
+      ? rawDetail
+          .map((item) => {
+            if (typeof item !== "object" || item === null) return String(item);
+            const error = item as { loc?: unknown[]; msg?: unknown };
+            const field = Array.isArray(error.loc)
+              ? error.loc.filter((part) => part !== "body").join(" → ")
+              : "";
+            const message = typeof error.msg === "string" ? error.msg : "Некорректное значение";
+            return field ? `${field}: ${message}` : message;
+          })
+          .join("; ")
+      : typeof rawDetail === "string"
+        ? rawDetail
         : `Ошибка запроса (${response.status})`;
     throw new Error(detail);
   }
