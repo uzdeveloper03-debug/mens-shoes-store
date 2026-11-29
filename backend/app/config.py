@@ -13,9 +13,7 @@ class Settings(BaseSettings):
     api_public_url: str = "https://mens-shoes-store.onrender.com"
     tolovgo_api_key: str = ""
     tolovgo_webhook_secret: str = ""
-    cloudinary_cloud_name: str = ""
-    cloudinary_api_key: str = ""
-    cloudinary_api_secret: str = ""
+    telegram_media_chat_id: str = ""
     telegram_init_data_max_age_seconds: int = 86400
     api_cors_origins: str = "http://localhost:5173"
     upload_dir: Path = Path(__file__).resolve().parents[1] / "uploads"
