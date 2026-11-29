@@ -1,5 +1,5 @@
 import httpx
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.config import settings
 from app.dependencies import require_admin, require_owner
-from app.models import AdminAccount, Product, StoreOrder
+from app.models import AdminAccount, Product, RegisteredUser, StoreOrder, StoreSetting
 from app.schemas import (
     AdminStatsRead,
     AdministratorCreate,
@@ -192,6 +192,7 @@ def get_stats(
         new_orders=new_orders,
         total_revenue=paid_revenue,
         total_products=total_products,
+        total_users=db.scalar(select(func.count(RegisteredUser.telegram_id))) or 0,
     )
 
 
@@ -250,3 +251,51 @@ def remove_administrator(
     db.delete(account)
     db.commit()
     return {"removed": True}
+
+
+@router.post("/broadcast")
+async def send_broadcast(
+    text: str = Form(..., min_length=1, max_length=1024),
+    image: UploadFile | None = File(default=None),
+    _: TelegramUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    if not settings.bot_token:
+        raise HTTPException(status_code=503, detail="Telegram bot не настроен")
+    image_bytes = None
+    image_name = None
+    image_type = None
+    if image and image.filename:
+        detected = IMAGE_TYPES.get(image.content_type or "")
+        if detected is None:
+            raise HTTPException(status_code=415, detail="Поддерживаются только JPEG, PNG и WebP")
+        extension, validate_signature = detected
+        image_bytes = await image.read(MAX_IMAGE_SIZE + 1)
+        if len(image_bytes) > MAX_IMAGE_SIZE or not validate_signature(image_bytes):
+            raise HTTPException(status_code=415, detail="Некорректное изображение или размер больше 8 МБ")
+        image_name, image_type = f"broadcast{extension}", image.content_type
+
+    user_ids = db.scalars(select(RegisteredUser.telegram_id)).all()
+    delivered = 0
+    failed = 0
+    async with httpx.AsyncClient(timeout=30) as client:
+        for telegram_id in user_ids:
+            try:
+                if image_bytes:
+                    response = await client.post(
+                        f"https://api.telegram.org/bot{settings.bot_token}/sendPhoto",
+                        data={"chat_id": str(telegram_id), "caption": text[:1024]},
+                        files={"photo": (image_name, image_bytes, image_type)},
+                    )
+                else:
+                    response = await client.post(
+                        f"https://api.telegram.org/bot{settings.bot_token}/sendMessage",
+                        json={"chat_id": telegram_id, "text": text},
+                    )
+                if response.is_success and response.json().get("ok") is True:
+                    delivered += 1
+                else:
+                    failed += 1
+            except (httpx.HTTPError, ValueError):
+                failed += 1
+    return {"total": len(user_ids), "delivered": delivered, "failed": failed}

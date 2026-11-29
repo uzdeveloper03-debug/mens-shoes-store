@@ -12,7 +12,7 @@ import type {
 
 const categories = ["Все", "Классика", "Спортивная", "Повседневная"] as const;
 type Page = "shop" | "cart" | "profile" | "admin";
-type AdminTab = "orders" | "products" | "stats" | "admins";
+type AdminTab = "orders" | "products" | "stats" | "admins" | "broadcast";
 
 function Icon({
   name,
@@ -572,7 +572,7 @@ function AdminPanel({
     { key: "orders", label: "Заказы" },
     { key: "products", label: "Товары" },
     { key: "stats", label: "Статистика" },
-    ...(session.is_owner ? [{ key: "admins" as const, label: "Администраторы" }] : []),
+    { key: "broadcast", label: "Рассылка" },\n    ...(session.is_owner ? [{ key: "admins" as const, label: "Администраторы" }] : []),
   ];
   const [orders, setOrders] = useState<StoreOrder[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -700,8 +700,35 @@ function AdminPanel({
       {tab === "stats" && stats && (
         <div className="stats-grid">
           <article><span>Все заказы</span><strong>{stats.total_orders}</strong></article><article><span>Новые заказы</span><strong>{stats.new_orders}</strong></article>
-          <article><span>Оплаченная выручка</span><strong>{formatPrice(stats.total_revenue)}</strong><small>Только подтверждённые оплаты</small></article><article><span>Товары в каталоге</span><strong>{stats.total_products}</strong></article>
+          <article><span>Оплаченная выручка</span><strong>{formatPrice(stats.total_revenue)}</strong><small>Только подтверждённые оплаты</small></article><article><span>Товары в каталоге</span><strong>{stats.total_products}</strong></article><article><span>Всего пользователей бота</span><strong>{stats.total_users}</strong><small>Уникальные Telegram-аккаунты</small></article>
         </div>
+      )}
+
+      {tab === "broadcast" && (
+        <section className="admin-managers">
+          <h2>Рассылка пользователям</h2>
+          <p>Сообщение получат пользователи, которые запускали бота или открывали Mini App. Telegram может не доставить сообщение тем, кто заблокировал бота.</p>
+          <form onSubmit={async (event) => {
+            event.preventDefault();
+            const form = event.currentTarget;
+            const data = new FormData(form);
+            const message = String(data.get("broadcast_text") ?? "").trim();
+            const image = data.get("broadcast_image");
+            if (!message) { onNotice("Введите текст рассылки"); return; }
+            try {
+              setBusy(true);
+              const result = await api.broadcast(message, image instanceof File && image.size ? image : undefined);
+              onNotice(`Рассылка завершена: доставлено ${result.delivered} из ${result.total}, ошибок ${result.failed}`);
+              form.reset();
+            } catch (error) {
+              onNotice(error instanceof Error ? error.message : "Не удалось выполнить рассылку");
+            } finally { setBusy(false); }
+          }}>
+            <label>Текст сообщения<textarea name="broadcast_text" rows={7} maxLength={1024} required placeholder="Текст для всех пользователей…" /></label>
+            <label>Фото (необязательно)<input name="broadcast_image" type="file" accept="image/jpeg,image/png,image/webp" /></label>
+            <button className="primary-button" disabled={busy}>{busy ? "Отправляем…" : "Отправить всем"}</button>
+          </form>
+        </section>
       )}
       {tab === "admins" && session.is_owner && (
         <section className="admin-managers">

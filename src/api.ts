@@ -96,7 +96,7 @@ export const api = {
     resolveProductImage(await request<Product>("/api/admin/products", { method: "POST", body: JSON.stringify(product) })),
   updateProduct: async (id: number, product: Partial<Product>) =>
     resolveProductImage(await request<Product>(`/api/admin/products/${id}`, { method: "PATCH", body: JSON.stringify(product) })),
-  uploadProductImage: (image: File) => {
+  broadcast: (text: string, image?: File) => {\n    const form = new FormData();\n    form.append("text", text);\n    if (image) form.append("image", image);\n    return request<{ total: number; delivered: number; failed: number }>("/api/admin/broadcast", { method: "POST", body: form });\n  },\n  uploadProductImage: (image: File) => {
     const form = new FormData();
     form.append("image", image);
     return request<{ image_url: string }>("/api/admin/uploads", { method: "POST", body: form });

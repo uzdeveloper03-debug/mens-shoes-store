@@ -145,3 +145,4 @@ class AdminStatsRead(BaseModel):
     new_orders: int
     total_revenue: int
     total_products: int
+    total_users: int
