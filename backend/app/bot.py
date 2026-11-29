@@ -81,7 +81,7 @@ async def start(message: Message, bot: Bot):
     await bot.copy_message(
         chat_id=message.chat.id,
         from_chat_id=settings.telegram_media_chat_id,
-        message_id=7,
+        message_id=8,
         caption=WELCOME_TEXT,
         reply_markup=keyboard,
     )
