@@ -2,10 +2,11 @@ import hashlib
 import hmac
 import time
 from datetime import datetime, timezone
+from mimetypes import guess_type
 from urllib.parse import urlparse
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -19,6 +20,43 @@ from app.security import TelegramUser, get_current_user
 router = APIRouter()
 TOLOVGO_API = "https://pay.tolovgo.uz/api"
 TOLOVGO_CALLBACK_MAX_AGE_SECONDS = 300
+
+
+@router.get("/media/{file_id}")
+async def get_telegram_product_image(file_id: str):
+    if not settings.bot_token:
+        raise HTTPException(status_code=503, detail="Telegram bot is not configured")
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            file_response = await client.get(
+                f"https://api.telegram.org/bot{settings.bot_token}/getFile",
+                params={"file_id": file_id},
+            )
+            file_response.raise_for_status()
+            file_payload = file_response.json()
+            if file_payload.get("ok") is not True:
+                raise HTTPException(status_code=404, detail="Image not found")
+            file_path = file_payload.get("result", {}).get("file_path")
+            if not isinstance(file_path, str) or not file_path.startswith("documents/"):
+                raise HTTPException(status_code=404, detail="Image not found")
+            image_response = await client.get(
+                f"https://api.telegram.org/file/bot{settings.bot_token}/{file_path}"
+            )
+            image_response.raise_for_status()
+            image_content = image_response.content
+    except HTTPException:
+        raise
+    except httpx.HTTPError:
+        raise HTTPException(status_code=502, detail="Could not load image from Telegram") from None
+
+    if len(image_content) > 20 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Image is too large")
+    media_type = guess_type(file_path)[0] or "application/octet-stream"
+    return Response(
+        content=image_content,
+        media_type=media_type,
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
 
 
 async def _get_tolovgo_status(external_order_id: int) -> dict:
