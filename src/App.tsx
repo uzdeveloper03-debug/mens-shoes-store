@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, formatPrice } from "./api";
+import { api, formatPrice, openPaymentLink } from "./api";
 import type {
   AdminAccount,
   AdminStats,
@@ -127,6 +127,7 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [orderSubmitting, setOrderSubmitting] = useState(false);
+  const [paymentBusy, setPaymentBusy] = useState(false);
   const orderSubmittingRef = useRef(false);
 
   useEffect(() => {
@@ -208,6 +209,39 @@ function App() {
     );
   }
 
+  async function startPayment(orderId: number) {
+    if (paymentBusy) return;
+    setPaymentBusy(true);
+    try {
+      const payment = await api.createPayment(orderId);
+      if (payment.payment_status === "paid") {
+        setPlacedOrder((current) => current ? { ...current, payment_status: "paid" } : current);
+        setOrders((current) => current.map((order) => order.id === orderId ? { ...order, payment_status: "paid" } : order));
+        setNotice("Оплата подтверждена TolovGo");
+      } else if (payment.pay_url) {
+        openPaymentLink(payment.pay_url);
+        setNotice("Откройте TolovGo и завершите оплату");
+      } else {
+        setNotice("TolovGo не вернул ссылку на оплату");
+      }
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Не удалось создать платёж");
+    } finally {
+      setPaymentBusy(false);
+    }
+  }
+
+  async function checkPayment(orderId: number) {
+    try {
+      const result = await api.paymentStatus(orderId);
+      setPlacedOrder((current) => current ? { ...current, payment_status: result.payment_status } : current);
+      setOrders((current) => current.map((order) => order.id === orderId ? { ...order, payment_status: result.payment_status } : order));
+      setNotice(result.payment_status === "paid" ? "Оплата подтверждена" : "Пока не оплачено");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Не удалось проверить оплату");
+    }
+  }
+
   async function placeOrder(form: HTMLFormElement) {
     if (orderSubmittingRef.current) return;
     orderSubmittingRef.current = true;
@@ -229,7 +263,8 @@ function App() {
       setPlacedOrder(order);
       setCart([]);
       setOrders((current) => [order, ...current]);
-      setNotice(`Заказ №${order.id} создан. Оплата пока недоступна.`);
+      setNotice(`Заказ №${order.id} создан. Создаём ссылку оплаты…`);
+      await startPayment(order.id);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Не удалось создать заказ");
     } finally {
@@ -337,11 +372,20 @@ function App() {
             <div className="order-success">
               <div className="success-mark">✓</div>
               <h2>Заказ №{placedOrder.id}</h2>
-              <p>Заказ создан и ожидает оплаты. TolovGo ещё не подключён — мы не списывали средства и не отмечали заказ оплаченным.</p>
+              <p>{placedOrder.payment_status === "paid" ? "Оплата подтверждена TolovGo." : "Заказ создан. Для завершения оформления перейдите к защищённой странице TolovGo. Заказ не считается оплаченным до подтверждения сервера."}</p>
               <div className="checkout-total"><span>К оплате</span><strong>{formatPrice(placedOrder.total_amount)}</strong></div>
-              <button className="primary-button full-button" disabled title="TolovGo пока не подключён">
-                Перейти к оплате TolovGo
-              </button>
+              {placedOrder.payment_status === "paid" ? (
+                <div className="payment-status">Оплата подтверждена</div>
+              ) : (
+                <>
+                  <button className="primary-button full-button" onClick={() => void startPayment(placedOrder.id)} disabled={paymentBusy}>
+                    {paymentBusy ? "Готовим оплату…" : "Перейти к оплате TolovGo"} <Icon name="arrow" />
+                  </button>
+                  <button className="secondary-button full-button" onClick={() => void checkPayment(placedOrder.id)}>
+                    Проверить статус оплаты
+                  </button>
+                </>
+              )}
               <button className="secondary-button full-button" onClick={() => { setPlacedOrder(null); setCheckout(false); setPage("profile"); }}>
                 Посмотреть заказ в профиле
               </button>
@@ -361,13 +405,11 @@ function App() {
                 <span>Сумма заказа</span>
                 <strong>{formatPrice(total)}</strong>
               </div>
-              <p className="payment-unavailable">Оплата через TolovGo пока недоступна. После создания заказа он останется неоплаченным.</p>
+              <p className="payment-unavailable">После создания заказа откроется защищённая страница TolovGo.</p>
               <button className="primary-button full-button" type="submit" disabled={orderSubmitting}>
                 {orderSubmitting ? "Создаём заказ…" : "Создать заказ"} {!orderSubmitting && <Icon name="arrow" />}
               </button>
-              <button className="secondary-button full-button" type="button" disabled>
-                Перейти к оплате TolovGo · недоступно
-              </button>
+
               <button className="text-button" type="button" onClick={() => setCheckout(false)}>Назад в корзину</button>
             </form>
           ) : (
@@ -394,10 +436,8 @@ function App() {
                   <button className="primary-button full-button" onClick={() => { setCheckout(true); setPlacedOrder(null); }}>
                     Оформить заказ <Icon name="arrow" />
                   </button>
-                  <button className="secondary-button full-button" disabled title="TolovGo пока не подключён">
-                    Перейти к оплате TolovGo · недоступно
-                  </button>
-                  <p className="payment-unavailable">Оплата пока недоступна — заказ не будет отмечен как оплаченный без подтверждения TolovGo.</p>
+
+                  <p className="payment-unavailable">Оплата будет доступна после создания заказа. Статус изменится только после подтверждения TolovGo.</p>
                 </div>
               ) : (
                 <div className="empty-state cart-empty">

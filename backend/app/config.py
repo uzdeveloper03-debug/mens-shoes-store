@@ -10,6 +10,9 @@ class Settings(BaseSettings):
     owner_telegram_id: int | None = None
     database_url: str = "postgresql+psycopg://store:store@localhost:5432/mens_shoes"
     webapp_url: str = ""
+    api_public_url: str = "https://mens-shoes-store.onrender.com"
+    tolovgo_api_key: str = ""
+    tolovgo_webhook_secret: str = ""
     telegram_init_data_max_age_seconds: int = 86400
     api_cors_origins: str = "http://localhost:5173"
     upload_dir: Path = Path(__file__).resolve().parents[1] / "uploads"

@@ -1,7 +1,15 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+import hashlib
+import hmac
+import time
+from datetime import datetime, timezone
+from urllib.parse import urlparse
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.database import get_db
 from app.dependencies import require_admin
 from app.models import Product, StoreOrder
@@ -9,6 +17,52 @@ from app.schemas import OrderCreate, OrderRead, ProductRead, SessionRead
 from app.security import TelegramUser, get_current_user
 
 router = APIRouter()
+TOLOVGO_API = "https://pay.tolovgo.uz/api"
+TOLOVGO_CALLBACK_MAX_AGE_SECONDS = 300
+
+
+async def _get_tolovgo_status(external_order_id: int) -> dict:
+    if not settings.tolovgo_api_key:
+        raise HTTPException(status_code=503, detail="TolovGo API key не настроен")
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            response = await client.get(
+                f"{TOLOVGO_API}/status/{external_order_id}",
+                headers={"X-Api-Key": settings.tolovgo_api_key},
+            )
+            response.raise_for_status()
+            payload = response.json()
+    except (httpx.HTTPError, ValueError):
+        raise HTTPException(status_code=502, detail="Не удалось проверить платёж в TolovGo") from None
+    if not isinstance(payload, dict) or payload.get("ok") is False:
+        raise HTTPException(status_code=502, detail="TolovGo вернул некорректный ответ о платеже")
+    return payload
+
+
+def _sync_payment_status(order: StoreOrder, provider_status: str, provider_amount: int) -> None:
+    if provider_amount != order.total_amount:
+        raise HTTPException(status_code=409, detail="Сумма платежа не совпадает с суммой заказа")
+    if provider_status in {"paid", "expired", "cancelled", "refunded"}:
+        order.payment_status = provider_status
+
+
+def _valid_callback_signature(request: Request, raw_body: bytes) -> bool:
+    secret = settings.tolovgo_webhook_secret
+    timestamp = request.headers.get("X-Rox-Timestamp", "")
+    signature = request.headers.get("X-Rox-Signature", "")
+    if not secret or not timestamp or not signature.startswith("sha256="):
+        return False
+    try:
+        timestamp_int = int(timestamp)
+    except ValueError:
+        return False
+    if abs(int(time.time()) - timestamp_int) > TOLOVGO_CALLBACK_MAX_AGE_SECONDS:
+        return False
+    signed_payload = timestamp.encode("ascii") + b"." + raw_body
+    expected = "sha256=" + hmac.new(
+        secret.encode("utf-8"), signed_payload, hashlib.sha256
+    ).hexdigest()
+    return hmac.compare_digest(expected, signature)
 
 
 @router.get("/products", response_model=list[ProductRead])
@@ -23,7 +77,6 @@ def get_session(
     user: TelegramUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    from app.config import settings
     from app.models import AdminAccount
 
     is_owner = settings.owner_telegram_id == user.telegram_id
@@ -96,19 +149,147 @@ def create_order(
     return order
 
 
-@router.post("/orders/{order_id}/payment", status_code=501)
-def create_payment_placeholder(
+@router.post("/orders/{order_id}/payment")
+async def create_order_payment(
     order_id: int,
     user: TelegramUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     order = db.get(StoreOrder, order_id)
-    if order is None or (order.telegram_id != user.telegram_id):
+    if order is None or order.telegram_id != user.telegram_id:
         raise HTTPException(status_code=404, detail="Заказ не найден")
-    raise HTTPException(
-        status_code=501,
-        detail="TolovGo не подключён. Платёж не создан, статус оплаты не изменён.",
+    if order.payment_status == "paid":
+        raise HTTPException(status_code=409, detail="Заказ уже оплачен")
+    if not settings.tolovgo_api_key or not settings.tolovgo_webhook_secret:
+        raise HTTPException(status_code=503, detail="TolovGo ещё не настроен на сервере")
+    if not 1_000 <= order.total_amount <= 99_999_999:
+        raise HTTPException(status_code=400, detail="TolovGo принимает платежи от 1 000 до 99 999 999 сум")
+
+    now = datetime.now(timezone.utc)
+    if (
+        order.tolovgo_order_id
+        and order.tolovgo_pay_url
+        and order.tolovgo_payment_created_at
+        and (now - order.tolovgo_payment_created_at).total_seconds() < 55 * 60
+    ):
+        provider = await _get_tolovgo_status(order.tolovgo_order_id)
+        provider_status = str(provider.get("status", ""))
+        provider_amount = int(provider.get("amount", -1))
+        _sync_payment_status(order, provider_status, provider_amount)
+        if provider_status == "paid":
+            db.commit()
+            return {"payment_status": "paid", "pay_url": None}
+        if provider_status == "pending":
+            db.commit()
+            return {
+                "payment_status": "pending",
+                "pay_url": order.tolovgo_pay_url,
+                "tolovgo_order_id": order.tolovgo_order_id,
+            }
+
+    callback_url = f"{settings.api_public_url.rstrip('/')}/api/payments/tolovgo/callback"
+    return_url = settings.webapp_url or None
+    form_data = {
+        "amount": str(order.total_amount),
+        "note": f"SŌL Store · Заказ #{order.id}",
+        "callback_url": callback_url,
+    }
+    if return_url:
+        form_data["return_url"] = return_url
+
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            response = await client.post(
+                f"{TOLOVGO_API}/create",
+                headers={"X-Api-Key": settings.tolovgo_api_key},
+                data=form_data,
+            )
+            response.raise_for_status()
+            payload = response.json()
+    except (httpx.HTTPError, ValueError):
+        raise HTTPException(status_code=502, detail="Не удалось создать платёж в TolovGo") from None
+
+    if (
+        not isinstance(payload, dict)
+        or payload.get("ok") is not True
+        or payload.get("status") != "pending"
+        or int(payload.get("amount", -1)) != order.total_amount
+        or not payload.get("order_id")
+        or not isinstance(payload.get("pay_url"), str)
+    ):
+        raise HTTPException(status_code=502, detail="TolovGo вернул некорректные данные платежа")
+
+    pay_url = payload["pay_url"]
+    parsed_url = urlparse(pay_url)
+    if parsed_url.scheme != "https" or parsed_url.hostname != "pay.tolovgo.uz":
+        raise HTTPException(status_code=502, detail="TolovGo вернул небезопасную ссылку оплаты")
+
+    order.tolovgo_order_id = int(payload["order_id"])
+    order.tolovgo_pay_url = pay_url
+    order.tolovgo_payment_created_at = now
+    order.payment_status = "pending"
+    db.commit()
+    return {
+        "payment_status": "pending",
+        "pay_url": pay_url,
+        "tolovgo_order_id": order.tolovgo_order_id,
+    }
+
+
+@router.get("/orders/{order_id}/payment-status")
+async def refresh_order_payment_status(
+    order_id: int,
+    user: TelegramUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    order = db.get(StoreOrder, order_id)
+    if order is None or order.telegram_id != user.telegram_id:
+        raise HTTPException(status_code=404, detail="Заказ не найден")
+    if order.payment_status == "paid" or not order.tolovgo_order_id:
+        return {"payment_status": order.payment_status}
+    provider = await _get_tolovgo_status(order.tolovgo_order_id)
+    provider_status = str(provider.get("status", ""))
+    provider_amount = int(provider.get("amount", -1))
+    _sync_payment_status(order, provider_status, provider_amount)
+    db.commit()
+    return {"payment_status": order.payment_status}
+
+
+@router.get("/payments/tolovgo/callback")
+async def tolovgo_callback(request: Request, db: Session = Depends(get_db)):
+    raw_query = request.scope.get("query_string", b"")
+    if not _valid_callback_signature(request, raw_query):
+        raise HTTPException(status_code=401, detail="Invalid TolovGo callback signature")
+    if request.headers.get("X-Rox-Event") != "order.paid":
+        raise HTTPException(status_code=400, detail="Unsupported TolovGo callback event")
+
+    try:
+        callback_status = request.query_params.get("status", "")
+        external_order_id = int(request.query_params.get("order_id", ""))
+        callback_amount = int(request.query_params.get("amount", ""))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Invalid TolovGo callback parameters") from None
+
+    if callback_status != "paid":
+        raise HTTPException(status_code=400, detail="Callback is not a paid event")
+
+    order = db.scalar(
+        select(StoreOrder).where(StoreOrder.tolovgo_order_id == external_order_id)
     )
+    if order is None:
+        raise HTTPException(status_code=404, detail="Local order not found")
+
+    if callback_amount != order.total_amount:
+        raise HTTPException(status_code=409, detail="Callback amount does not match the order")
+
+    provider = await _get_tolovgo_status(external_order_id)
+    provider_status = str(provider.get("status", ""))
+    provider_amount = int(provider.get("amount", -1))
+    _sync_payment_status(order, provider_status, provider_amount)
+    if provider_status != "paid":
+        raise HTTPException(status_code=409, detail="TolovGo has not confirmed the payment")
+    db.commit()
+    return {"ok": True}
 
 
 @router.get("/admin/access-check", include_in_schema=False)
