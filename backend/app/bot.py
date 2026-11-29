@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 
 from aiogram import Bot, Dispatcher
 from aiogram.filters import Command, CommandStart
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
+from aiogram.types import ChannelPost, InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
 
 from app.config import settings
 from app.database import SessionLocal
@@ -50,6 +50,29 @@ def remember_user(message: Message) -> None:
             record.first_name = user.full_name[:160] if user.full_name else None
             record.username = user.username
             record.last_seen_at = now
+        db.commit()
+
+
+
+@dp.channel_post()
+async def save_welcome_banner(message: Message):
+    """Remember the latest photo posted to the configured media channel."""
+    if not message.photo or not settings.telegram_media_chat_id:
+        return
+    configured = settings.telegram_media_chat_id.strip()
+    chat_matches = (
+        str(message.chat.id) == configured
+        or (message.chat.username and f"@{message.chat.username}".lower() == configured.lower())
+    )
+    if not chat_matches:
+        return
+    file_id = message.photo[-1].file_id
+    with SessionLocal() as db:
+        setting = db.get(StoreSetting, "welcome_banner_file_id")
+        if setting is None:
+            db.add(StoreSetting(key="welcome_banner_file_id", value=file_id))
+        else:
+            setting.value = file_id
         db.commit()
 
 
