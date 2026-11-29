@@ -437,7 +437,7 @@ function App() {
                     Оформить заказ <Icon name="arrow" />
                   </button>
 
-                  <p className="payment-unavailable">Оплата пока недоступна — заказ не будет отмечен как оплаченный без подтверждения TolovGo.</p>
+                  <p className="payment-unavailable">Оплата будет доступна после создания заказа. Статус изменится только после подтверждения TolovGo.</p>
                 </div>
               ) : (
                 <div className="empty-state cart-empty">
