@@ -330,3 +330,58 @@ html, body {
     transition: background .2s ease, border-color .2s ease, color .2s ease, box-shadow .2s ease, transform .16s ease;
   }
 }
+
+
+/* QADAM identity + comfortable reading sizes */
+.brand {
+  font-size: 27px;
+  letter-spacing: -.075em;
+  font-weight: 900;
+}
+.shop-heading h1 {
+  font-family: "Arial Black", "Trebuchet MS", sans-serif;
+  font-size: clamp(46px, 11vw, 78px);
+  font-weight: 900;
+  line-height: .98;
+  letter-spacing: -.085em;
+}
+.shop-heading h1 em {
+  display: inline-block;
+  font-family: "Trebuchet MS", "Arial", sans-serif;
+  font-style: italic;
+  font-weight: 800;
+  letter-spacing: -.075em;
+  text-shadow: 0 0 24px rgba(25,230,83,.22);
+}
+.shop-subtitle { font-size: 14px; line-height: 1.75; }
+.topbar-caption { font-size: 10px; }
+.search-box input { font-size: 14px; }
+.filter { font-size: 12px; min-height: 40px; }
+.catalog-heading h2 { font-size: 23px; }
+.catalog-heading > span { font-size: 9px; }
+.product-meta h3 { font-size: 13px; line-height: 1.45; }
+.product-meta strong { font-size: 12px; }
+.product-variants { font-size: 10px; }
+.quick-add { font-size: 11px; min-height: 39px; }
+.product-tag { font-size: 10px; }
+.nav-item { font-size: 10px; }
+.empty-state { font-size: 13px; }
+.inner-page > h1 { line-height: 1.08; }
+.checkout-form label, .product-editor label, .admin-managers label, .status-field { font-size: 12px; }
+.checkout-form input, .checkout-form select,
+.product-editor input:not([type="checkbox"]):not([type="file"]),
+.product-editor select, .admin-managers input, .status-field select,
+.product-editor textarea { font-size: 13px; }
+.history-heading strong, .profile-card strong { font-size: 13px; }
+.history-heading span, .profile-card span { font-size: 10px; }
+.order-items li, .history-summary { font-size: 11px; }
+.primary-button, .secondary-button { font-size: 12px; }
+.admin-tabs button { font-size: 12px; }
+@media (max-width: 390px) {
+  .shop-heading h1 { font-size: clamp(43px, 12vw, 54px); }
+  .shop-subtitle { font-size: 13px; }
+  .product-meta h3 { font-size: 12px; }
+  .product-meta strong { font-size: 11px; }
+  .filter { font-size: 11px; }
+  .nav-item { font-size: 9px; }
+}
