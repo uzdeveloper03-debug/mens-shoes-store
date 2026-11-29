@@ -192,6 +192,7 @@ def get_stats(
         new_orders=new_orders,
         total_revenue=paid_revenue,
         total_products=total_products,
+        total_users=db.scalar(select(func.count(RegisteredUser.telegram_id))) or 0,
     )
 
 
