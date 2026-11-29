@@ -7,7 +7,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message, W
 
 from app.config import settings
 from app.database import SessionLocal
-from app.models import RegisteredUser, StoreSetting
+from app.models import RegisteredUser
 
 dp = Dispatcher()
 
@@ -54,28 +54,6 @@ def remember_user(message: Message) -> None:
 
 
 
-@dp.channel_post()
-async def save_welcome_banner(message: Message):
-    """Remember the latest photo posted to the configured media channel."""
-    if not message.photo or not settings.telegram_media_chat_id:
-        return
-    configured = settings.telegram_media_chat_id.strip()
-    chat_matches = (
-        str(message.chat.id) == configured
-        or (message.chat.username and f"@{message.chat.username}".lower() == configured.lower())
-    )
-    if not chat_matches:
-        return
-    file_id = message.photo[-1].file_id
-    with SessionLocal() as db:
-        setting = db.get(StoreSetting, "welcome_banner_file_id")
-        if setting is None:
-            db.add(StoreSetting(key="welcome_banner_file_id", value=file_id))
-        else:
-            setting.value = file_id
-        db.commit()
-
-
 @dp.message(Command("myid"))
 async def show_telegram_id(message: Message):
     if message.chat.type != "private":
@@ -98,18 +76,15 @@ async def start(message: Message, bot: Bot):
             InlineKeyboardButton(text="Открыть магазин", web_app=WebAppInfo(url=settings.webapp_url))
         ]]
     )
-    with SessionLocal() as db:
-        banner = db.get(StoreSetting, "welcome_banner_file_id")
-        banner_file_id = banner.value if banner else None
-    if banner_file_id:
-        await bot.send_photo(
-            chat_id=message.chat.id,
-            photo=banner_file_id,
-            caption=WELCOME_TEXT,
-            reply_markup=keyboard,
-        )
-    else:
-        await message.answer(WELCOME_TEXT, reply_markup=keyboard)
+    # Reuse the exact photo already published in the store's Telegram media channel.
+    # Telegram copies the channel post directly, so no manual upload or file_id is needed.
+    await bot.copy_message(
+        chat_id=message.chat.id,
+        from_chat_id=settings.telegram_media_chat_id,
+        message_id=7,
+        caption=WELCOME_TEXT,
+        reply_markup=keyboard,
+    )
 
 
 async def main():
