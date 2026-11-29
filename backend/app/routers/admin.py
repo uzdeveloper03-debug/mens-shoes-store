@@ -1,6 +1,4 @@
 import httpx
-
-import httpx
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -25,13 +23,10 @@ from app.security import TelegramUser
 router = APIRouter(prefix="/admin")
 MAX_IMAGE_SIZE = 8 * 1024 * 1024
 IMAGE_TYPES = {
-    "image/jpeg": (".jpg", lambda data: data.startswith(b"\\xff\\xd8\\xff")),
-    "image/png": (".png", lambda data: data.startswith(b"\\x89PNG\\r\\n\\x1a\\n")),
+    "image/jpeg": (".jpg", lambda data: data.startswith(b"\xff\xd8\xff")),
+    "image/png": (".png", lambda data: data.startswith(b"\x89PNG\r\n\x1a\n")),
     "image/webp": (".webp", lambda data: data.startswith(b"RIFF") and data[8:12] == b"WEBP"),
 }
-CLOUDINARY_UPLOAD_URL = "https://api.cloudinary.com/v1_1/{cloud_name}/image/upload"
-CLOUDINARY_FOLDER = "sol-store/products"
-
 
 @router.post("/uploads", status_code=status.HTTP_201_CREATED)
 async def upload_product_image(
