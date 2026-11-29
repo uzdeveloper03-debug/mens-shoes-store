@@ -572,7 +572,8 @@ function AdminPanel({
     { key: "orders", label: "Заказы" },
     { key: "products", label: "Товары" },
     { key: "stats", label: "Статистика" },
-    { key: "broadcast", label: "Рассылка" },\n    ...(session.is_owner ? [{ key: "admins" as const, label: "Администраторы" }] : []),
+    { key: "broadcast", label: "Рассылка" },
+    ...(session.is_owner ? [{ key: "admins" as const, label: "Администраторы" }] : []),
   ];
   const [orders, setOrders] = useState<StoreOrder[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
