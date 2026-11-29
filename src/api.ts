@@ -1,3 +1,4 @@
+
 import type {
   AdminAccount,
   AdminStats,
@@ -22,80 +23,141 @@ declare global {
 }
 
 const initData = window.Telegram?.WebApp?.initData ?? "";
+const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+function resolveProductImage(product: Product): Product {
+  const imageUrl = product.image_url;
+
+  if (!imageUrl || /^(https?:|data:|blob:)/i.test(imageUrl)) {
+    return product;
+  }
+
+  return {
+    ...product,
+    image_url: apiBaseUrl
+      ? `${apiBaseUrl}${imageUrl.startsWith("/") ? "" : "/"}${imageUrl}`
+      : imageUrl,
+  };
+}
+
+async function request<T>(
+  path: string,
+  options: RequestInit = {},
+): Promise<T> {
   const headers = new Headers(options.headers);
-  if (initData) headers.set("X-Telegram-Init-Data", initData);
+
+  if (initData) {
+    headers.set("X-Telegram-Init-Data", initData);
+  }
+
   if (options.body && !(options.body instanceof FormData)) {
     headers.set("Content-Type", "application/json");
   }
 
-  const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? "";
-const response = await fetch(`${apiBaseUrl}${path}`, { ...options, headers });
+  const response = await fetch(`${apiBaseUrl}${path}`, {
+    ...options,
+    headers,
+  });
+
   if (!response.ok) {
     const body: unknown = await response.json().catch(() => null);
+
     const detail =
       typeof body === "object" && body !== null && "detail" in body
         ? String(body.detail)
         : `Ошибка запроса (${response.status})`;
+
     throw new Error(detail);
   }
+
   return response.json() as Promise<T>;
 }
 
 export const api = {
-  products: () => request<Product[]>("/api/products"),
+  products: async () =>
+    (await request<Product[]>("/api/products")).map(resolveProductImage),
+
   session: () => request<SessionInfo>("/api/me"),
+
   myOrders: () => request<StoreOrder[]>("/api/orders"),
+
   createOrder: (payload: {
     customer_name: string;
     phone: string;
     city: string;
     address: string;
-    items: { product_id: number; size: number; color: string; quantity: number }[];
+    items: {
+      product_id: number;
+      size: number;
+      color: string;
+      quantity: number;
+    }[];
   }) =>
     request<StoreOrder>("/api/orders", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
-  adminProducts: () => request<Product[]>("/api/admin/products"),
-  saveProduct: (product: Partial<Product>) =>
-    request<Product>("/api/admin/products", {
-      method: "POST",
-      body: JSON.stringify(product),
-    }),
-  updateProduct: (id: number, product: Partial<Product>) =>
-    request<Product>(`/api/admin/products/${id}`, {
-      method: "PATCH",
-      body: JSON.stringify(product),
-    }),
+
+  adminProducts: async () =>
+    (await request<Product[]>("/api/admin/products")).map(resolveProductImage),
+
+  saveProduct: async (product: Partial<Product>) =>
+    resolveProductImage(
+      await request<Product>("/api/admin/products", {
+        method: "POST",
+        body: JSON.stringify(product),
+      }),
+    ),
+
+  updateProduct: async (id: number, product: Partial<Product>) =>
+    resolveProductImage(
+      await request<Product>(`/api/admin/products/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify(product),
+      }),
+    ),
+
   uploadProductImage: (image: File) => {
     const form = new FormData();
     form.append("image", image);
+
     return request<{ image_url: string }>("/api/admin/uploads", {
       method: "POST",
       body: form,
     });
   },
-  deleteProduct: (id: number) =>
-    request<Product>(`/api/admin/products/${id}`, { method: "DELETE" }),
+
+  deleteProduct: async (id: number) =>
+    resolveProductImage(
+      await request<Product>(`/api/admin/products/${id}`, {
+        method: "DELETE",
+      }),
+    ),
+
   adminOrders: () => request<StoreOrder[]>("/api/admin/orders"),
+
   updateOrder: (id: number, status: string) =>
     request<StoreOrder>(`/api/admin/orders/${id}`, {
       method: "PATCH",
       body: JSON.stringify({ status }),
     }),
+
   stats: () => request<AdminStats>("/api/admin/stats"),
-  administrators: () => request<AdminAccount[]>("/api/admin/administrators"),
+
+  administrators: () =>
+    request<AdminAccount[]>("/api/admin/administrators"),
+
   addAdministrator: (telegram_id: number) =>
     request<AdminAccount>("/api/admin/administrators", {
       method: "POST",
       body: JSON.stringify({ telegram_id }),
     }),
+
   removeAdministrator: (telegram_id: number) =>
-    request<{ removed: boolean }>(`/api/admin/administrators/${telegram_id}`, {
-      method: "DELETE",
-    }),
+    request<{ removed: boolean }>(
+      `/api/admin/administrators/${telegram_id}`,
+      { method: "DELETE" },
+    ),
 };
 
 export function formatPrice(price: number): string {
