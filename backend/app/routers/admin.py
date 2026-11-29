@@ -1,5 +1,4 @@
-from uuid import uuid4
-
+import httpx
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -29,7 +28,6 @@ IMAGE_TYPES = {
     "image/webp": (".webp", lambda data: data.startswith(b"RIFF") and data[8:12] == b"WEBP"),
 }
 
-
 @router.post("/uploads", status_code=status.HTTP_201_CREATED)
 async def upload_product_image(
     image: UploadFile = File(...),
@@ -46,11 +44,32 @@ async def upload_product_image(
     if not validate_signature(content):
         raise HTTPException(status_code=415, detail="Файл не является корректным изображением")
 
-    settings.upload_dir.mkdir(parents=True, exist_ok=True)
-    filename = f"{uuid4().hex}{extension}"
-    (settings.upload_dir / filename).write_bytes(content)
-    return {"image_url": f"/uploads/{filename}"}
+    if not settings.bot_token or not settings.telegram_media_chat_id:
+        raise HTTPException(
+            status_code=503,
+            detail="Не настроен Telegram-канал для хранения фотографий. Добавьте TELEGRAM_MEDIA_CHAT_ID в Render.",
+        )
 
+    try:
+        async with httpx.AsyncClient(timeout=30) as client:
+            response = await client.post(
+                f"https://api.telegram.org/bot{settings.bot_token}/sendDocument",
+                data={"chat_id": settings.telegram_media_chat_id},
+                files={"document": (f"product{extension}", content, image.content_type)},
+            )
+            response.raise_for_status()
+            payload = response.json()
+    except (httpx.HTTPError, ValueError):
+        raise HTTPException(
+            status_code=502,
+            detail="Telegram не смог сохранить фотографию. Проверьте канал и права бота.",
+        ) from None
+
+    document = payload.get("result", {}).get("document", {}) if isinstance(payload, dict) else {}
+    file_id = document.get("file_id") if isinstance(document, dict) else None
+    if payload.get("ok") is not True or not isinstance(file_id, str):
+        raise HTTPException(status_code=502, detail="Telegram вернул некорректный ответ при сохранении фотографии")
+    return {"image_url": f"/api/media/{file_id}"}
 
 @router.get("/products", response_model=list[ProductRead])
 def list_all_products(
