@@ -50,6 +50,7 @@ export interface AdminStats {
   new_orders: number;
   total_revenue: number;
   total_products: number;
+  total_users: number;
 }
 
 export interface AdminAccount {
