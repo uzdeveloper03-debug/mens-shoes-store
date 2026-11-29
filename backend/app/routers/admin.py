@@ -1,5 +1,8 @@
+import hashlib
+import time
 from uuid import uuid4
 
+import httpx
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -24,10 +27,12 @@ from app.security import TelegramUser
 router = APIRouter(prefix="/admin")
 MAX_IMAGE_SIZE = 8 * 1024 * 1024
 IMAGE_TYPES = {
-    "image/jpeg": (".jpg", lambda data: data.startswith(b"\xff\xd8\xff")),
-    "image/png": (".png", lambda data: data.startswith(b"\x89PNG\r\n\x1a\n")),
+    "image/jpeg": (".jpg", lambda data: data.startswith(b"\\xff\\xd8\\xff")),
+    "image/png": (".png", lambda data: data.startswith(b"\\x89PNG\\r\\n\\x1a\\n")),
     "image/webp": (".webp", lambda data: data.startswith(b"RIFF") and data[8:12] == b"WEBP"),
 }
+CLOUDINARY_UPLOAD_URL = "https://api.cloudinary.com/v1_1/{cloud_name}/image/upload"
+CLOUDINARY_FOLDER = "sol-store/products"
 
 
 @router.post("/uploads", status_code=status.HTTP_201_CREATED)
@@ -46,10 +51,48 @@ async def upload_product_image(
     if not validate_signature(content):
         raise HTTPException(status_code=415, detail="Файл не является корректным изображением")
 
-    settings.upload_dir.mkdir(parents=True, exist_ok=True)
-    filename = f"{uuid4().hex}{extension}"
-    (settings.upload_dir / filename).write_bytes(content)
-    return {"image_url": f"/uploads/{filename}"}
+    if not all((settings.cloudinary_cloud_name, settings.cloudinary_api_key, settings.cloudinary_api_secret)):
+        raise HTTPException(
+            status_code=503,
+            detail="Постоянное хранилище изображений не настроено. Добавьте Cloudinary в Environment Render.",
+        )
+
+    timestamp = int(time.time())
+    public_id = uuid4().hex
+    signed_params = {
+        "folder": CLOUDINARY_FOLDER,
+        "public_id": public_id,
+        "timestamp": timestamp,
+    }
+    signature_base = "&".join(
+        f"{key}={signed_params[key]}" for key in sorted(signed_params)
+    ) + settings.cloudinary_api_secret
+    signature = hashlib.sha1(signature_base.encode("utf-8")).hexdigest()
+    form_data = {
+        **{key: str(value) for key, value in signed_params.items()},
+        "api_key": settings.cloudinary_api_key,
+        "signature": signature,
+    }
+
+    try:
+        async with httpx.AsyncClient(timeout=30) as client:
+            response = await client.post(
+                CLOUDINARY_UPLOAD_URL.format(cloud_name=settings.cloudinary_cloud_name),
+                data=form_data,
+                files={"file": (f"{public_id}{extension}", content, image.content_type)},
+            )
+            response.raise_for_status()
+            payload = response.json()
+    except (httpx.HTTPError, ValueError):
+        raise HTTPException(
+            status_code=502,
+            detail="Не удалось сохранить изображение в Cloudinary. Проверьте настройки хранилища.",
+        ) from None
+
+    image_url = payload.get("secure_url") if isinstance(payload, dict) else None
+    if not isinstance(image_url, str) or not image_url.startswith("https://"):
+        raise HTTPException(status_code=502, detail="Cloudinary вернул некорректную ссылку на изображение")
+    return {"image_url": image_url}
 
 
 @router.get("/products", response_model=list[ProductRead])
