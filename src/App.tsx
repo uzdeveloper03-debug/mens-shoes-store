@@ -728,26 +728,6 @@ function AdminPanel({
             <label>Фото (необязательно)<input name="broadcast_image" type="file" accept="image/jpeg,image/png,image/webp" /></label>
             <button className="primary-button" disabled={busy}>{busy ? "Отправляем…" : "Отправить всем"}</button>
           </form>
-          <div className="divider-line" />
-          <h2>Фото приветствия /start</h2>
-          <p>Загрузи сюда рекламный баннер QADAM SHOP. Он будет прикрепляться к приветственному сообщению каждому новому запуску.</p>
-          <form onSubmit={async (event) => {
-            event.preventDefault();
-            const form = event.currentTarget;
-            const file = new FormData(form).get("welcome_image");
-            if (!(file instanceof File) || !file.size) { onNotice("Выбери изображение баннера"); return; }
-            try {
-              setBusy(true);
-              await api.uploadWelcomeBanner(file);
-              form.reset();
-              onNotice("Баннер приветствия сохранён");
-            } catch (error) {
-              onNotice(error instanceof Error ? error.message : "Не удалось сохранить баннер");
-            } finally { setBusy(false); }
-          }}>
-            <label>Баннер QADAM SHOP<input name="welcome_image" type="file" accept="image/jpeg,image/png,image/webp" required /></label>
-            <button className="primary-button" disabled={busy}>{busy ? "Сохраняем…" : "Сохранить баннер"}</button>
-          </form>
         </section>
       )}
       {tab === "admins" && session.is_owner && (
