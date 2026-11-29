@@ -1,11 +1,11 @@
 """Use the store's canonical product categories.
 
-Revision ID: 0003_canonical_product_categories
+Revision ID: 0003_product_categories
 Revises: 0002_product_demo_flag
 """
 from alembic import op
 
-revision = "0003_canonical_product_categories"
+revision = "0003_product_categories"
 down_revision = "0002_product_demo_flag"
 branch_labels = None
 depends_on = None
