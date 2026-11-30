@@ -104,6 +104,20 @@ def _restore_order_bonus(db: Session, order: StoreOrder) -> None:
         db.add(BonusTransaction(telegram_id=order.telegram_id, order_id=order.id, amount=order.bonus_used, kind="restored", note="Возврат бонусов за неоплаченный заказ"))
 
 
+def _release_unpaid_order(db: Session, order: StoreOrder) -> None:
+    _restore_order_bonus(db, order)
+    if order.discount_amount:
+        profile = db.scalar(select(ReferralProfile).where(ReferralProfile.telegram_id == order.telegram_id).with_for_update())
+        other_paid_discount = db.scalar(select(StoreOrder.id).where(
+            StoreOrder.telegram_id == order.telegram_id,
+            StoreOrder.payment_status == "paid",
+            StoreOrder.discount_amount > 0,
+            StoreOrder.id != order.id,
+        ).limit(1))
+        if profile is not None and other_paid_discount is None:
+            profile.discount_used = False
+
+
 def _apply_paid_order(db: Session, order: StoreOrder) -> None:
     profile = db.get(ReferralProfile, order.telegram_id)
     if profile is None:
@@ -404,8 +418,8 @@ async def refresh_order_payment_status(
     _sync_payment_status(order, provider_status, provider_amount)
     if provider_status == "paid":
         _apply_paid_order(db, order)
-    elif provider_status in {"cancelled", "expired"}:
-        _restore_order_bonus(db, order)
+    elif provider_status in {"cancelled", "expired", "refunded"}:
+        _release_unpaid_order(db, order)
     db.commit()
     return {"payment_status": order.payment_status}
 
