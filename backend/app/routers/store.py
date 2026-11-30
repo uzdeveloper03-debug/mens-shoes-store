@@ -1,4 +1,5 @@
 import hashlib
+import secrets
 import hmac
 import time
 from datetime import datetime, timezone
@@ -13,8 +14,8 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import get_db
 from app.dependencies import require_admin
-from app.models import Product, RegisteredUser, StoreOrder
-from app.schemas import OrderCreate, OrderRead, ProductRead, SessionRead
+from app.models import BonusTransaction, Product, ReferralProfile, ReferralReward, RegisteredUser, StoreOrder
+from app.schemas import OrderCreate, OrderRead, ProductRead, ReferralProfileRead, SessionRead
 from app.security import TelegramUser, get_current_user
 
 router = APIRouter()
@@ -84,6 +85,67 @@ def _sync_payment_status(order: StoreOrder, provider_status: str, provider_amoun
         order.payment_status = provider_status
 
 
+def _ensure_referral_profile(db: Session, telegram_id: int) -> ReferralProfile:
+    profile = db.get(ReferralProfile, telegram_id)
+    if profile is None:
+        profile = ReferralProfile(telegram_id=telegram_id, referral_code=secrets.token_urlsafe(9))
+        db.add(profile)
+        db.flush()
+    return profile
+
+
+def _restore_order_bonus(db: Session, order: StoreOrder) -> None:
+    if not order.bonus_used:
+        return
+    profile = db.scalar(select(ReferralProfile).where(ReferralProfile.telegram_id == order.telegram_id).with_for_update())
+    exists = db.scalar(select(BonusTransaction.id).where(BonusTransaction.order_id == order.id, BonusTransaction.kind == "restored"))
+    if profile is not None and not exists:
+        profile.bonus_balance += order.bonus_used
+        db.add(BonusTransaction(telegram_id=order.telegram_id, order_id=order.id, amount=order.bonus_used, kind="restored", note="Возврат бонусов за неоплаченный заказ"))
+
+
+def _apply_paid_order(db: Session, order: StoreOrder) -> None:
+    profile = db.get(ReferralProfile, order.telegram_id)
+    if profile is None:
+        return
+    if order.bonus_used:
+        # The bonus was reserved at checkout; this ledger entry records its final use.
+        exists = db.scalar(select(BonusTransaction.id).where(
+            BonusTransaction.order_id == order.id,
+            BonusTransaction.kind == "spent",
+        ))
+        if not exists:
+            db.add(BonusTransaction(
+                telegram_id=order.telegram_id, order_id=order.id,
+                amount=-order.bonus_used, kind="spent", note="Оплата заказа бонусами",
+            ))
+    if profile.referred_by is None or order.total_amount + order.bonus_used <= 0:
+        return
+    exists = db.scalar(select(ReferralReward.id).where(ReferralReward.order_id == order.id))
+    if exists:
+        return
+    # Reward is 5% of the order value after the first-order discount,
+    # including the portion settled with previously earned bonuses.
+    eligible_amount = order.total_amount + order.bonus_used
+    reward = eligible_amount * 5 // 100
+    if reward <= 0:
+        return
+    inviter = db.scalar(select(ReferralProfile).where(
+        ReferralProfile.telegram_id == profile.referred_by
+    ).with_for_update())
+    if inviter is None:
+        return
+    inviter.bonus_balance += reward
+    db.add(ReferralReward(
+        order_id=order.id, referrer_telegram_id=inviter.telegram_id,
+        referred_telegram_id=order.telegram_id, reward_amount=reward,
+    ))
+    db.add(BonusTransaction(
+        telegram_id=inviter.telegram_id, order_id=order.id,
+        amount=reward, kind="earned", note=f"Бонус за заказ приглашённого пользователя №{order.id}",
+    ))
+
+
 def _valid_callback_signature(request: Request, raw_body: bytes) -> bool:
     secret = settings.tolovgo_webhook_secret
     timestamp = request.headers.get("X-Rox-Timestamp", "")
@@ -126,6 +188,9 @@ def get_session(
         registered.first_name = user.telegram_name
         registered.username = user.username
         registered.last_seen_at = now
+    db.commit()
+
+    _ensure_referral_profile(db, user.telegram_id)
     db.commit()
 
     is_owner = settings.owner_telegram_id == user.telegram_id
@@ -181,6 +246,14 @@ def create_order(
             }
         )
 
+    profile = _ensure_referral_profile(db, user.telegram_id)
+    discount = total * 5 // 100 if profile.referred_by is not None and not profile.discount_used else 0
+    discounted_total = total - discount
+    if payload.bonus_to_use > profile.bonus_balance:
+        raise HTTPException(status_code=400, detail="На бонусном счёте недостаточно средств")
+    if payload.bonus_to_use > discounted_total:
+        raise HTTPException(status_code=400, detail="Бонусы не могут превышать сумму заказа после скидки")
+    payable_total = discounted_total - payload.bonus_to_use
     order = StoreOrder(
         telegram_id=user.telegram_id,
         customer_name=payload.customer_name.strip(),
@@ -188,11 +261,20 @@ def create_order(
         city=payload.city,
         address=payload.address.strip(),
         items=snapshots,
-        total_amount=total,
-        payment_status="pending",
+        total_amount=payable_total,
+        discount_amount=discount,
+        bonus_used=payload.bonus_to_use,
+        payment_status="paid" if payable_total == 0 else "pending",
         status="new",
     )
     db.add(order)
+    if payload.bonus_to_use:
+        profile.bonus_balance -= payload.bonus_to_use
+    if discount:
+        profile.discount_used = True
+    db.flush()
+    if payable_total == 0:
+        _apply_paid_order(db, order)
     db.commit()
     db.refresh(order)
     return order
@@ -209,6 +291,8 @@ async def create_order_payment(
         raise HTTPException(status_code=404, detail="Заказ не найден")
     if order.payment_status == "paid":
         raise HTTPException(status_code=409, detail="Заказ уже оплачен")
+    if order.total_amount == 0:
+        return {"payment_status": "paid", "pay_url": None}
     if not settings.tolovgo_api_key or not settings.tolovgo_webhook_secret:
         raise HTTPException(status_code=503, detail="TolovGo ещё не настроен на сервере")
     if not 1_000 <= order.total_amount <= 99_999_999:
@@ -300,6 +384,10 @@ async def refresh_order_payment_status(
     provider_status = str(provider.get("status", ""))
     provider_amount = int(provider.get("amount", -1))
     _sync_payment_status(order, provider_status, provider_amount)
+    if provider_status == "paid":
+        _apply_paid_order(db, order)
+    elif provider_status in {"cancelled", "expired"}:
+        _restore_order_bonus(db, order)
     db.commit()
     return {"payment_status": order.payment_status}
 
@@ -344,6 +432,7 @@ async def tolovgo_callback(request: Request, db: Session = Depends(get_db)):
     _sync_payment_status(order, provider_status, provider_amount)
     if provider_status != "paid":
         raise HTTPException(status_code=409, detail="TolovGo has not confirmed the payment")
+    _apply_paid_order(db, order)
     db.commit()
     return {"ok": True, "duplicate": False}
 
