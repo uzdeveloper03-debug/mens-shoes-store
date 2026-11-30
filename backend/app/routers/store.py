@@ -450,7 +450,8 @@ async def refresh_order_payment_status(
     order = db.get(StoreOrder, order_id)
     if order is None or order.telegram_id != user.telegram_id:
         raise HTTPException(status_code=404, detail="Заказ не найден")
-    if order.payment_status == "paid" or not order.tolovgo_order_id:
+    # Continue syncing paid orders too: TolovGo may later report a full refund.
+    if not order.tolovgo_order_id:
         return {"payment_status": order.payment_status}
     provider = await _get_tolovgo_status(order.tolovgo_order_id)
     provider_status = str(provider.get("status", ""))
