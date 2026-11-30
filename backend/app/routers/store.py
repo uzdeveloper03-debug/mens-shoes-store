@@ -352,6 +352,14 @@ def create_order(
     if discount:
         profile.discount_used = True
     db.flush()
+    if payload.bonus_to_use:
+        db.add(BonusTransaction(
+            telegram_id=user.telegram_id,
+            order_id=order.id,
+            amount=-payload.bonus_to_use,
+            kind="spent",
+            note=f"Резерв бонусов для заказа №{order.id}",
+        ))
     if payable_total == 0:
         _apply_paid_order(db, order)
     db.commit()
