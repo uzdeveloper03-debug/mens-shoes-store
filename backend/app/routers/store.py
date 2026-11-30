@@ -369,7 +369,7 @@ async def create_order_payment(
     if order is None or order.telegram_id != user.telegram_id:
         raise HTTPException(status_code=404, detail="Заказ не найден")
     if order.payment_status == "paid":
-        raise HTTPException(status_code=409, detail="Заказ уже оплачен")
+        return {"payment_status": "paid", "pay_url": None}
     if order.total_amount == 0:
         return {"payment_status": "paid", "pay_url": None}
     if not settings.tolovgo_api_key or not settings.tolovgo_webhook_secret:
@@ -389,8 +389,12 @@ async def create_order_payment(
         provider_amount = int(provider.get("amount", -1))
         _sync_payment_status(order, provider_status, provider_amount)
         if provider_status == "paid":
+            _apply_paid_order(db, order)
             db.commit()
             return {"payment_status": "paid", "pay_url": None}
+        if provider_status in {"cancelled", "expired", "refunded"}:
+            _release_unpaid_order(db, order)
+            db.commit()
         if provider_status == "pending":
             db.commit()
             return {
