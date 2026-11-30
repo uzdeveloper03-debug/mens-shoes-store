@@ -206,6 +206,24 @@ def get_session(
     )
 
 
+@router.get("/referral", response_model=ReferralProfileRead)
+def get_referral_profile(user: TelegramUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    profile = _ensure_referral_profile(db, user.telegram_id)
+    invited_count = db.query(ReferralProfile).filter(ReferralProfile.referred_by == user.telegram_id).count()
+    rewards = db.scalars(select(ReferralReward).where(ReferralReward.referrer_telegram_id == user.telegram_id).order_by(ReferralReward.id.desc())).all()
+    transactions = db.scalars(select(BonusTransaction).where(BonusTransaction.telegram_id == user.telegram_id).order_by(BonusTransaction.created_at.desc()).limit(50)).all()
+    db.commit()
+    return ReferralProfileRead(
+        referral_code=profile.referral_code,
+        referral_link=f"https://t.me/qadamshopbot?start=ref_{profile.referral_code}",
+        bonus_balance=profile.bonus_balance,
+        invited_count=invited_count,
+        successful_orders=len(rewards),
+        total_earned=sum(item.reward_amount - item.reversed_amount for item in rewards),
+        transactions=[{"id": item.id, "amount": item.amount, "kind": item.kind, "note": item.note, "created_at": item.created_at.isoformat()} for item in transactions],
+    )
+
+
 @router.get("/orders", response_model=list[OrderRead])
 def list_my_orders(
     user: TelegramUser = Depends(get_current_user),
