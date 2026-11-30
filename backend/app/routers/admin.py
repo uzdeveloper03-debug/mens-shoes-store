@@ -168,22 +168,23 @@ def update_order_status(
     if payload.status == "cancelled" and previous_status != "cancelled":
         if order.payment_status != "paid":
             buyer = db.scalar(select(ReferralProfile).where(ReferralProfile.telegram_id == order.telegram_id).with_for_update())
-            if buyer is not None and order.bonus_used:
-                already_restored = db.scalar(select(BonusTransaction.id).where(
-                    BonusTransaction.order_id == order.id, BonusTransaction.kind == "restored"
-                ))
-                if not already_restored:
-                    buyer.bonus_balance += order.bonus_used
-                    db.add(BonusTransaction(telegram_id=order.telegram_id, order_id=order.id, amount=order.bonus_used, kind="restored", note="Возврат бонусов за отменённый неоплаченный заказ"))
-            if order.discount_amount and buyer is not None:
-                other_paid_discount = db.scalar(select(StoreOrder.id).where(
-                    StoreOrder.telegram_id == order.telegram_id,
-                    StoreOrder.payment_status == "paid",
-                    StoreOrder.discount_amount > 0,
-                    StoreOrder.id != order.id,
-                ).limit(1))
-                if other_paid_discount is None:
-                    buyer.discount_used = False
+        buyer = db.scalar(select(ReferralProfile).where(ReferralProfile.telegram_id == order.telegram_id).with_for_update())
+        if buyer is not None and order.bonus_used:
+            already_restored = db.scalar(select(BonusTransaction.id).where(
+                BonusTransaction.order_id == order.id, BonusTransaction.kind == "restored"
+            ))
+            if not already_restored:
+                buyer.bonus_balance += order.bonus_used
+                db.add(BonusTransaction(telegram_id=order.telegram_id, order_id=order.id, amount=order.bonus_used, kind="restored", note="Возврат бонусов за отменённый заказ"))
+        if order.payment_status != "paid" and order.discount_amount and buyer is not None:
+            other_paid_discount = db.scalar(select(StoreOrder.id).where(
+                StoreOrder.telegram_id == order.telegram_id,
+                StoreOrder.payment_status == "paid",
+                StoreOrder.discount_amount > 0,
+                StoreOrder.id != order.id,
+            ).limit(1))
+            if other_paid_discount is None:
+                buyer.discount_used = False
         reward = db.scalar(select(ReferralReward).where(ReferralReward.order_id == order.id).with_for_update())
         if reward is not None:
             remaining_reward = max(0, reward.reward_amount - reward.reversed_amount)
