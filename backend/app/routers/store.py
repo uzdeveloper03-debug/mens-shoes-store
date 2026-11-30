@@ -318,7 +318,14 @@ def create_order(
             }
         )
 
-    profile = _ensure_referral_profile(db, user.telegram_id)
+    _ensure_referral_profile(db, user.telegram_id)
+    # Serialize checkout attempts for this customer to prevent concurrent
+    # orders from spending the same bonus balance or using the first-order discount twice.
+    profile = db.scalar(
+        select(ReferralProfile)
+        .where(ReferralProfile.telegram_id == user.telegram_id)
+        .with_for_update()
+    )
     discount = total * 5 // 100 if profile.referred_by is not None and not profile.discount_used else 0
     discounted_total = total - discount
     if payload.bonus_to_use > profile.bonus_balance:
