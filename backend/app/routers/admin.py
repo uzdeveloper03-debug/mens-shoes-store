@@ -166,8 +166,6 @@ def update_order_status(
         )
     previous_status = order.status
     if payload.status == "cancelled" and previous_status != "cancelled":
-        if order.payment_status != "paid":
-            buyer = db.scalar(select(ReferralProfile).where(ReferralProfile.telegram_id == order.telegram_id).with_for_update())
         buyer = db.scalar(select(ReferralProfile).where(ReferralProfile.telegram_id == order.telegram_id).with_for_update())
         if buyer is not None and order.bonus_used:
             already_restored = db.scalar(select(BonusTransaction.id).where(
