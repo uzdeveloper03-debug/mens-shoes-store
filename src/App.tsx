@@ -8,6 +8,7 @@ import type {
   Product,
   SessionInfo,
   StoreOrder,
+  ReferralProfile,
 } from "./types";
 
 const categories = ["Все", "Классика", "Спортивная", "Повседневная"] as const;
@@ -115,6 +116,8 @@ function App() {
   const [cart, setCart] = useState<CartItem[]>(readCart);
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [orders, setOrders] = useState<StoreOrder[]>([]);
+  const [referral, setReferral] = useState<ReferralProfile | null>(null);
+  const [bonusToUse, setBonusToUse] = useState(0);
   const [page, setPage] = useState<Page>("shop");
   const [activeCategory, setActiveCategory] = useState<string>("Все");
   const [search, setSearch] = useState("");
@@ -153,8 +156,8 @@ function App() {
   useEffect(() => {
     if (page !== "profile" || !session) return;
     setOrdersLoading(true);
-    api.myOrders()
-      .then(setOrders)
+    Promise.all([api.myOrders(), api.referral()])
+      .then(([nextOrders, nextReferral]) => { setOrders(nextOrders); setReferral(nextReferral); })
       .catch((error: Error) => setNotice(error.message))
       .finally(() => setOrdersLoading(false));
   }, [page, session]);
@@ -253,6 +256,7 @@ function App() {
         phone: String(data.get("phone")),
         city: String(data.get("city")),
         address: `${String(data.get("street")).trim()}, дом ${String(data.get("house")).trim()}`,
+        bonus_to_use: bonusToUse,
         items: cart.map(({ product, size, color, quantity }) => ({
           product_id: product.id,
           size,
@@ -261,6 +265,7 @@ function App() {
         })),
       });
       setPlacedOrder(order);
+      setBonusToUse(0);
       setCart([]);
       setOrders((current) => [order, ...current]);
       setNotice(`Заказ №${order.id} создан. Создаём ссылку оплаты…`);
@@ -404,6 +409,7 @@ function App() {
                 <span>Товаров: {itemCount}</span>
                 <span>Сумма заказа</span>
                 <strong>{formatPrice(total)}</strong>
+                {referral && referral.bonus_balance > 0 && <label className="bonus-checkout">Использовать бонусы (доступно {formatPrice(referral.bonus_balance)})<input type="number" min="0" max={Math.min(referral.bonus_balance, total)} step="1" value={bonusToUse} onChange={(event) => setBonusToUse(Math.max(0, Math.min(Number(event.target.value) || 0, referral.bonus_balance, total)))} /></label>}
               </div>
               <p className="payment-unavailable">После создания заказа откроется защищённая страница TolovGo.</p>
               <button className="primary-button full-button" type="submit" disabled={orderSubmitting}>
@@ -462,6 +468,8 @@ function App() {
                 <div className="profile-avatar"><Icon name="profile" size={24} /></div>
                 <div><strong>{session.telegram_name || (session.username ? `@${session.username}` : "Покупатель")}</strong><span>{session.username ? `@${session.username}` : `Telegram ID · ${session.telegram_id}`}</span></div>
               </div>
+              {referral && <section className="referral-card"><p className="eyebrow">ПРИГЛАСИ ДРУГА</p><h2>Бонусный счёт</h2><strong className="referral-balance">{formatPrice(referral.bonus_balance)}</strong><p>Друг получит скидку 5% на первую покупку, а ты — 5% бонусами после его оплаты.</p><button className="primary-button full-button" onClick={() => { void navigator.clipboard.writeText(referral.referral_link).then(() => setNotice("Реферальная ссылка скопирована")).catch(() => setNotice(referral.referral_link)); }}>Скопировать ссылку</button><div className="referral-stats"><span>Приглашено: <b>{referral.invited_count}</b></span><span>Покупок: <b>{referral.successful_orders}</b></span><span>Всего начислено: <b>{formatPrice(referral.total_earned)}</b></span></div>{referral.transactions.length > 0 && <div className="referral-history"><h3>История бонусов</h3>{referral.transactions.map((item) => <div key={item.id}><span>{item.note}</span><b>{item.amount > 0 ? "+" : ""}{formatPrice(item.amount)}</b></div>)}</div>}</section>}
+
               <div className="catalog-heading"><h2>История заказов</h2></div>
               {ordersLoading ? <div className="empty-state">Загружаем заказы...</div> : orders.length ? (
                 <div className="order-history">
