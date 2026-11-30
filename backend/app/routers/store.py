@@ -81,6 +81,10 @@ async def _get_tolovgo_status(external_order_id: int) -> dict:
 def _sync_payment_status(order: StoreOrder, provider_status: str, provider_amount: int) -> None:
     if provider_amount != order.total_amount:
         raise HTTPException(status_code=409, detail="Сумма платежа не совпадает с суммой заказа")
+    # A stale "cancelled"/"expired" response must never undo a confirmed payment.
+    # Only an explicit full-refund status may transition a paid order again.
+    if order.payment_status == "paid" and provider_status != "refunded":
+        return
     if provider_status in {"paid", "expired", "cancelled", "refunded"}:
         order.payment_status = provider_status
 
@@ -104,10 +108,44 @@ def _restore_order_bonus(db: Session, order: StoreOrder) -> None:
         db.add(BonusTransaction(telegram_id=order.telegram_id, order_id=order.id, amount=order.bonus_used, kind="restored", note="Возврат бонусов за неоплаченный заказ"))
 
 
+def _reverse_referral_reward(db: Session, order: StoreOrder, reason: str) -> None:
+    reward = db.scalar(
+        select(ReferralReward).where(ReferralReward.order_id == order.id).with_for_update()
+    )
+    if reward is None:
+        return
+    remaining_reward = max(0, reward.reward_amount - reward.reversed_amount)
+    if remaining_reward <= 0:
+        return
+    inviter = db.scalar(
+        select(ReferralProfile)
+        .where(ReferralProfile.telegram_id == reward.referrer_telegram_id)
+        .with_for_update()
+    )
+    # Never create a debt: revoke only bonuses that are still available.
+    amount_to_revoke = min(inviter.bonus_balance, remaining_reward) if inviter else 0
+    if inviter is not None:
+        inviter.bonus_balance -= amount_to_revoke
+    # Mark the whole reward as reversed, even if some of it was already spent.
+    reward.reversed_amount = reward.reward_amount
+    if amount_to_revoke:
+        db.add(BonusTransaction(
+            telegram_id=reward.referrer_telegram_id,
+            order_id=order.id,
+            amount=-amount_to_revoke,
+            kind="revoked",
+            note=f"{reason} · заказ №{order.id}",
+        ))
+
+
 def _release_unpaid_order(db: Session, order: StoreOrder) -> None:
     _restore_order_bonus(db, order)
     if order.discount_amount:
-        profile = db.scalar(select(ReferralProfile).where(ReferralProfile.telegram_id == order.telegram_id).with_for_update())
+        profile = db.scalar(
+            select(ReferralProfile)
+            .where(ReferralProfile.telegram_id == order.telegram_id)
+            .with_for_update()
+        )
         other_paid_discount = db.scalar(select(StoreOrder.id).where(
             StoreOrder.telegram_id == order.telegram_id,
             StoreOrder.payment_status == "paid",
@@ -116,6 +154,8 @@ def _release_unpaid_order(db: Session, order: StoreOrder) -> None:
         ).limit(1))
         if profile is not None and other_paid_discount is None:
             profile.discount_used = False
+    if order.payment_status == "refunded":
+        _reverse_referral_reward(db, order, "Отмена бонуса после полного возврата")
 
 
 def _apply_paid_order(db: Session, order: StoreOrder) -> None:
