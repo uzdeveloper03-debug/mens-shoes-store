@@ -97,7 +97,7 @@ class StoreApiTests(unittest.TestCase):
             session.commit()
 
         async def run_lifespan():
-            with patch.object(main, "SessionLocal", self.sessions):
+            with patch.object(main, "SessionLocal", self.sessions), patch.object(settings, "bot_token", ""):
                 async with main.lifespan(main.app):
                     pass
 
@@ -136,7 +136,8 @@ class StoreApiTests(unittest.TestCase):
             f"/api/orders/{response.json()['id']}/payment",
             headers=self.headers(2001),
         )
-        self.assertEqual(payment.status_code, 501)
+        self.assertEqual(payment.status_code, 503)
+        self.assertIn("TolovGo ещё не настроен", payment.json()["detail"])
         with self.sessions() as session:
             order = session.get(StoreOrder, response.json()["id"])
             self.assertEqual(order.payment_status, "pending")
@@ -186,9 +187,8 @@ class StoreApiTests(unittest.TestCase):
                     headers=self.headers(ADMIN_ID),
                     files={"image": ("shoe.png", b"\x89PNG\r\n\x1a\nimage", "image/png")},
                 )
-                self.assertEqual(uploaded.status_code, 201)
-                image_path = Path(upload_dir) / uploaded.json()["image_url"].split("/")[-1]
-                self.assertTrue(image_path.is_file())
+                self.assertEqual(uploaded.status_code, 503)
+                self.assertIn("TELEGRAM_MEDIA_CHAT_ID", uploaded.json()["detail"])
 
         deleted = self.client.delete(
             "/api/admin/products/1", headers=self.headers(ADMIN_ID)
