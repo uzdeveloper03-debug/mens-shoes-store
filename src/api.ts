@@ -4,6 +4,7 @@ import type {
   Product,
   SessionInfo,
   StoreOrder,
+  ReferralProfile,
 } from "./types";
 
 declare global {
@@ -80,12 +81,14 @@ export const api = {
   products: async () => (await request<Product[]>("/api/products")).map(resolveProductImage),
   session: () => request<SessionInfo>("/api/me"),
   myOrders: () => request<StoreOrder[]>("/api/orders"),
+  referral: () => request<ReferralProfile>("/api/referral"),
   createOrder: (payload: {
     customer_name: string;
     phone: string;
     city: string;
     address: string;
     items: { product_id: number; size: number; color: string; quantity: number }[];
+    bonus_to_use?: number;
   }) => request<StoreOrder>("/api/orders", { method: "POST", body: JSON.stringify(payload) }),
   createPayment: (orderId: number) =>
     request<PaymentLink>(`/api/orders/${orderId}/payment`, { method: "POST" }),
