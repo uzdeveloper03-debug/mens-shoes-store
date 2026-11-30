@@ -139,7 +139,7 @@ function App() {
       .catch((error: Error) => setNotice(error.message))
       .finally(() => setLoading(false));
     if (window.Telegram?.WebApp?.initData) {
-      api.session().then(setSession).catch(() => setSession(null));
+      api.session().then((value) => { setSession(value); return api.referral(); }).then(setReferral).catch(() => setSession(null));
     }
   }, []);
 
