@@ -19,6 +19,9 @@ jobs:
       - name: Compile backend and migrations
         working-directory: backend
         run: python -m compileall -q app migrations
+      - name: Run backend tests
+        working-directory: backend
+        run: python -m unittest discover -s tests -v
 
   frontend:
     runs-on: ubuntu-latest
