@@ -663,7 +663,18 @@ function AdminPanel({
               <ul className="order-items">
                 {order.items.map((item, index) => <li key={`${item.product_id}-${item.size}-${item.color}-${index}`}><span>{item.name} · {item.color}, EU {item.size} × {item.quantity}</span><b>{formatPrice(item.price * item.quantity)}</b></li>)}
               </ul>
-              <div className="history-summary"><b>{formatPrice(order.total_amount)}</b><span className="payment-status">Оплата: {order.payment_status === "paid" ? "подтверждена" : "не подтверждена"}</span></div>
+              <div className="history-summary"><b>{formatPrice(order.total_amount)}</b><span className="payment-status">Оплата: {order.payment_status === "paid" ? "подтверждена" : order.payment_status === "refunded" ? "возвращена" : "не подтверждена"}</span></div>
+              {order.payment_status === "paid" && <div className="refund-control"><span>Возвращено: {formatPrice(order.refunded_amount || 0)}</span><button type="button" className="text-button" onClick={async () => {
+                const gross = order.total_amount + order.bonus_used;
+                const remaining = gross - (order.refunded_amount || 0);
+                const raw = window.prompt("Сумма уже выполненного возврата (сум):", String(remaining));
+                if (raw === null) return;
+                const amount = Number(raw);
+                if (!Number.isSafeInteger(amount) || amount <= 0 || amount > remaining) { onNotice("Укажите сумму от 1 до " + remaining); return; }
+                if (!window.confirm("Подтверждаете, что возврат этой суммы уже выполнен покупателю?")) return;
+                try { await api.recordRefund(order.id, amount); await refresh(); onNotice("Возврат учтён, бонусы пересчитаны"); }
+                catch (error) { onNotice(error instanceof Error ? error.message : "Не удалось учесть возврат"); }
+              }}>Учесть возврат</button></div>}
               <label className="status-field">Статус заказа
                 <select value={order.status} onChange={async (event) => {
                   try { await api.updateOrder(order.id, event.target.value); await refresh(); }
