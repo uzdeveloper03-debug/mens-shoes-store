@@ -18,7 +18,7 @@ from sqlalchemy.pool import StaticPool
 from app.config import settings
 from app.database import Base, get_db
 from app import main
-from app.models import AdminAccount, Product, StoreOrder
+from app.models import AdminAccount, BonusTransaction, Product, ReferralProfile, ReferralReward, RegisteredUser, StoreOrder
 from app.routers import admin, store
 
 BOT_TOKEN = "test-api-token"
@@ -238,6 +238,67 @@ class StoreApiTests(unittest.TestCase):
         self.assertEqual(second.status_code, 201)
         self.assertEqual(over_limit.status_code, 409)
         self.assertEqual(forbidden.status_code, 403)
+
+    def test_partial_and_full_refunds_recalculate_bonuses_proportionally(self):
+        now = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
+        with self.sessions() as session:
+            session.add_all([
+                RegisteredUser(telegram_id=3001, created_at=now, last_seen_at=now),
+                RegisteredUser(telegram_id=3002, created_at=now, last_seen_at=now),
+            ])
+            session.flush()
+            buyer = ReferralProfile(telegram_id=3001, referral_code="buyer-code", referred_by=3002, bonus_balance=0)
+            inviter = ReferralProfile(telegram_id=3002, referral_code="inviter-code", bonus_balance=5000)
+            session.add_all([buyer, inviter])
+            session.flush()
+            order = StoreOrder(
+                telegram_id=3001, customer_name="Buyer", phone="+998901234567",
+                city="Ташкент", address="Test street 1", items=[],
+                total_amount=95000, discount_amount=5000, bonus_used=5000,
+                payment_status="paid", status="new",
+            )
+            session.add(order)
+            session.flush()
+            session.add(ReferralReward(
+                order_id=order.id, referrer_telegram_id=3002,
+                referred_telegram_id=3001, reward_amount=5000,
+            ))
+            session.commit()
+            order_id = order.id
+
+        first = self.client.post(
+            f"/api/admin/orders/{order_id}/refund",
+            headers=self.headers(ADMIN_ID),
+            json={"amount": 25000},
+        )
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(first.json()["refunded_amount"], 25000)
+        with self.sessions() as session:
+            self.assertEqual(session.get(ReferralProfile, 3001).bonus_balance, 1250)
+            self.assertEqual(session.get(ReferralProfile, 3002).bonus_balance, 3750)
+            reward = session.query(ReferralReward).filter_by(order_id=order_id).one()
+            self.assertEqual(reward.reversed_amount, 1250)
+
+        second = self.client.post(
+            f"/api/admin/orders/{order_id}/refund",
+            headers=self.headers(ADMIN_ID),
+            json={"amount": 75000},
+        )
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(second.json()["payment_status"], "refunded")
+        with self.sessions() as session:
+            self.assertEqual(session.get(ReferralProfile, 3001).bonus_balance, 5000)
+            self.assertEqual(session.get(ReferralProfile, 3002).bonus_balance, 0)
+            self.assertEqual(session.get(StoreOrder, order_id).refunded_amount, 100000)
+            reward = session.query(ReferralReward).filter_by(order_id=order_id).one()
+            self.assertEqual(reward.reversed_amount, 5000)
+
+        excessive = self.client.post(
+            f"/api/admin/orders/{order_id}/refund",
+            headers=self.headers(ADMIN_ID),
+            json={"amount": 1},
+        )
+        self.assertEqual(excessive.status_code, 409)
 
     def test_admin_can_manage_products_orders_and_view_stats(self):
         created = self.client.post(
