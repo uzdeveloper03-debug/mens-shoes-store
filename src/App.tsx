@@ -172,6 +172,9 @@ function App() {
   }, [products, activeCategory, search]);
   const itemCount = cart.reduce((sum, item) => sum + item.quantity, 0);
   const total = cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
+  const firstPurchaseDiscount = referral?.first_purchase_discount_eligible ? Math.floor(total * 0.05) : 0;
+  const checkoutTotal = total - firstPurchaseDiscount;
+  const maxBonusToUse = Math.min(referral?.bonus_balance ?? 0, checkoutTotal);
 
   function addToCart() {
     if (!selectedProduct || selectedSize === null) return;
@@ -409,7 +412,11 @@ function App() {
                 <span>Товаров: {itemCount}</span>
                 <span>Сумма заказа</span>
                 <strong>{formatPrice(total)}</strong>
-                {referral && referral.bonus_balance > 0 && <label className="bonus-checkout">Использовать бонусы (доступно {formatPrice(referral.bonus_balance)})<input type="number" min="0" max={Math.min(referral.bonus_balance, total)} step="1" value={bonusToUse} onChange={(event) => setBonusToUse(Math.max(0, Math.min(Number(event.target.value) || 0, referral.bonus_balance, total)))} /></label>}
+                {firstPurchaseDiscount > 0 && <><span>Скидка за приглашение · 5%</span><strong>−{formatPrice(firstPurchaseDiscount)}</strong></>}
+                <span>К оплате до бонусов</span>
+                <strong>{formatPrice(checkoutTotal)}</strong>
+                {referral && referral.bonus_balance > 0 && <label className="bonus-checkout">Использовать бонусы (доступно {formatPrice(referral.bonus_balance)})<input type="number" min="0" max={maxBonusToUse} step="1" value={bonusToUse} onChange={(event) => setBonusToUse(Math.max(0, Math.min(Number(event.target.value) || 0, maxBonusToUse)))} /></label>}
+                {bonusToUse > 0 && <><span>Остаток к оплате</span><strong>{formatPrice(checkoutTotal - bonusToUse)}</strong></>}
               </div>
               <p className="payment-unavailable">После создания заказа откроется защищённая страница TolovGo.</p>
               <button className="primary-button full-button" type="submit" disabled={orderSubmitting}>
