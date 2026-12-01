@@ -125,6 +125,10 @@ class OrderStatusUpdate(BaseModel):
     status: OrderStatus
 
 
+class OrderRefundCreate(BaseModel):
+    amount: int = Field(gt=0, le=1_000_000_000)
+
+
 class AdministratorCreate(BaseModel):
     telegram_id: int = Field(gt=0)
 
