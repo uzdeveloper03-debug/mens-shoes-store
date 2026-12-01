@@ -274,6 +274,7 @@ def get_referral_profile(user: TelegramUser = Depends(get_current_user), db: Ses
         invited_count=invited_count,
         successful_orders=len(rewards),
         total_earned=sum(item.reward_amount - item.reversed_amount for item in rewards),
+        first_purchase_discount_eligible=profile.referred_by is not None and not profile.discount_used,
         transactions=[{"id": item.id, "amount": item.amount, "kind": item.kind, "note": item.note, "created_at": item.created_at.isoformat()} for item in transactions],
     )
 
