@@ -115,6 +115,8 @@ export const api = {
   adminOrders: () => request<StoreOrder[]>("/api/admin/orders"),
   updateOrder: (id: number, status: string) =>
     request<StoreOrder>(`/api/admin/orders/${id}`, { method: "PATCH", body: JSON.stringify({ status }) }),
+  recordRefund: (id: number, amount: number) =>
+    request<{ refunded_amount: number; remaining_refundable: number; payment_status: string }>(`/api/admin/orders/${id}/refund`, { method: "POST", body: JSON.stringify({ amount }) }),
   stats: () => request<AdminStats>("/api/admin/stats"),
   administrators: () => request<AdminAccount[]>("/api/admin/administrators"),
   addAdministrator: (telegram_id: number) =>
