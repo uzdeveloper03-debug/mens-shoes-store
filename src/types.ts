@@ -83,5 +83,6 @@ export interface ReferralProfile {
   invited_count: number;
   successful_orders: number;
   total_earned: number;
+  first_purchase_discount_eligible: boolean;
   transactions: ReferralTransaction[];
 }
