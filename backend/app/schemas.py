@@ -158,4 +158,5 @@ class ReferralProfileRead(BaseModel):
     invited_count: int
     successful_orders: int
     total_earned: int
+    first_purchase_discount_eligible: bool = False
     transactions: list[dict]
