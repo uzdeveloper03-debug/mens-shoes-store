@@ -32,6 +32,7 @@ export interface StoreOrder {
   total_amount: number;
   discount_amount: number;
   bonus_used: number;
+  refunded_amount: number;
   payment_status: string;
   status: OrderStatus;
   created_at: string;
