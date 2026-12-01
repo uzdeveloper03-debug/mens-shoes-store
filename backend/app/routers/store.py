@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -102,10 +102,15 @@ def _restore_order_bonus(db: Session, order: StoreOrder) -> None:
     if not order.bonus_used:
         return
     profile = db.scalar(select(ReferralProfile).where(ReferralProfile.telegram_id == order.telegram_id).with_for_update())
-    exists = db.scalar(select(BonusTransaction.id).where(BonusTransaction.order_id == order.id, BonusTransaction.kind == "restored"))
-    if profile is not None and not exists:
-        profile.bonus_balance += order.bonus_used
-        db.add(BonusTransaction(telegram_id=order.telegram_id, order_id=order.id, amount=order.bonus_used, kind="restored", note="Возврат бонусов за неоплаченный заказ"))
+    restored_total = db.scalar(select(func.coalesce(func.sum(BonusTransaction.amount), 0)).where(
+        BonusTransaction.order_id == order.id,
+        BonusTransaction.kind == "restored",
+        BonusTransaction.telegram_id == order.telegram_id,
+    )) or 0
+    restore_delta = max(0, order.bonus_used - restored_total)
+    if profile is not None and restore_delta:
+        profile.bonus_balance += restore_delta
+        db.add(BonusTransaction(telegram_id=order.telegram_id, order_id=order.id, amount=restore_delta, kind="restored", note="Возврат бонусов за отменённый или возвращённый заказ"))
 
 
 def _reverse_referral_reward(db: Session, order: StoreOrder, reason: str) -> None:
