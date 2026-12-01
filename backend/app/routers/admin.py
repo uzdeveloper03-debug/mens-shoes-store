@@ -169,12 +169,15 @@ def update_order_status(
     if payload.status == "cancelled" and previous_status != "cancelled":
         buyer = db.scalar(select(ReferralProfile).where(ReferralProfile.telegram_id == order.telegram_id).with_for_update())
         if buyer is not None and order.bonus_used:
-            already_restored = db.scalar(select(BonusTransaction.id).where(
-                BonusTransaction.order_id == order.id, BonusTransaction.kind == "restored"
-            ))
-            if not already_restored:
-                buyer.bonus_balance += order.bonus_used
-                db.add(BonusTransaction(telegram_id=order.telegram_id, order_id=order.id, amount=order.bonus_used, kind="restored", note="Возврат бонусов за отменённый заказ"))
+            restored_total = db.scalar(select(func.coalesce(func.sum(BonusTransaction.amount), 0)).where(
+                BonusTransaction.order_id == order.id,
+                BonusTransaction.telegram_id == order.telegram_id,
+                BonusTransaction.kind == "restored",
+            )) or 0
+            restore_delta = max(0, order.bonus_used - restored_total)
+            if restore_delta:
+                buyer.bonus_balance += restore_delta
+                db.add(BonusTransaction(telegram_id=order.telegram_id, order_id=order.id, amount=restore_delta, kind="restored", note="Возврат бонусов за отменённый заказ"))
         if order.payment_status != "paid" and order.discount_amount and buyer is not None:
             other_paid_discount = db.scalar(select(StoreOrder.id).where(
                 StoreOrder.telegram_id == order.telegram_id,
