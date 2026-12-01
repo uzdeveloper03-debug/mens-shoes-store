@@ -114,6 +114,7 @@ class OrderRead(BaseModel):
     total_amount: int
     discount_amount: int = 0
     bonus_used: int = 0
+    refunded_amount: int = 0
     payment_status: str
     status: str
     created_at: datetime
