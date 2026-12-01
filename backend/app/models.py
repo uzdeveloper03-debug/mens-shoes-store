@@ -45,6 +45,7 @@ class StoreOrder(Base):
     total_amount: Mapped[int] = mapped_column(BigInteger, nullable=False)
     discount_amount: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0", nullable=False)
     bonus_used: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0", nullable=False)
+    refunded_amount: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0", nullable=False)
     payment_status: Mapped[str] = mapped_column(
         String(24), default="pending", server_default="pending", nullable=False
     )
