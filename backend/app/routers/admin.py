@@ -14,6 +14,7 @@ from app.schemas import (
     AdministratorRead,
     OrderRead,
     OrderRefundCreate,
+    BonusAdjustmentCreate,
     OrderStatusUpdate,
     ProductCreate,
     ProductRead,
@@ -142,6 +143,38 @@ def delete_product(
     return product
 
 
+
+@router.post("/bonuses/adjust")
+def adjust_user_bonus(
+    payload: BonusAdjustmentCreate,
+    _: TelegramUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Manually credit or debit a user's bonus balance by Telegram ID."""
+    user = db.get(RegisteredUser, payload.telegram_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="Пользователь с таким Telegram ID не найден")
+    profile = db.scalar(
+        select(ReferralProfile)
+        .where(ReferralProfile.telegram_id == payload.telegram_id)
+        .with_for_update()
+    )
+    if profile is None:
+        raise HTTPException(status_code=409, detail="У пользователя ещё нет бонусного счёта")
+    delta = payload.amount if payload.action == "credit" else -payload.amount
+    if delta < 0 and profile.bonus_balance < payload.amount:
+        raise HTTPException(status_code=409, detail="Недостаточно бонусов для списания")
+    profile.bonus_balance += delta
+    db.add(BonusTransaction(
+        telegram_id=payload.telegram_id,
+        amount=delta,
+        kind="admin_credit" if delta > 0 else "admin_debit",
+        note=payload.note.strip(),
+    ))
+    db.commit()
+    return {"telegram_id": payload.telegram_id, "bonus_balance": profile.bonus_balance, "adjusted_amount": delta}
+
+
 @router.get("/orders", response_model=list[OrderRead])
 def list_orders(
     _: TelegramUser = Depends(require_admin),
@@ -168,16 +201,6 @@ def update_order_status(
     previous_status = order.status
     if payload.status == "cancelled" and previous_status != "cancelled":
         buyer = db.scalar(select(ReferralProfile).where(ReferralProfile.telegram_id == order.telegram_id).with_for_update())
-        if buyer is not None and order.bonus_used:
-            restored_total = db.scalar(select(func.coalesce(func.sum(BonusTransaction.amount), 0)).where(
-                BonusTransaction.order_id == order.id,
-                BonusTransaction.telegram_id == order.telegram_id,
-                BonusTransaction.kind == "restored",
-            )) or 0
-            restore_delta = max(0, order.bonus_used - restored_total)
-            if restore_delta:
-                buyer.bonus_balance += restore_delta
-                db.add(BonusTransaction(telegram_id=order.telegram_id, order_id=order.id, amount=restore_delta, kind="restored", note="Возврат бонусов за отменённый заказ"))
         if order.payment_status != "paid" and order.discount_amount and buyer is not None:
             other_paid_discount = db.scalar(select(StoreOrder.id).where(
                 StoreOrder.telegram_id == order.telegram_id,
@@ -187,22 +210,6 @@ def update_order_status(
             ).limit(1))
             if other_paid_discount is None:
                 buyer.discount_used = False
-        reward = db.scalar(select(ReferralReward).where(ReferralReward.order_id == order.id).with_for_update())
-        if reward is not None:
-            remaining_reward = max(0, reward.reward_amount - reward.reversed_amount)
-            inviter = db.scalar(select(ReferralProfile).where(
-                ReferralProfile.telegram_id == reward.referrer_telegram_id
-            ).with_for_update())
-            if inviter is not None and remaining_reward:
-                amount_to_revoke = min(inviter.bonus_balance, remaining_reward)
-                inviter.bonus_balance -= amount_to_revoke
-                reward.reversed_amount += remaining_reward
-                if amount_to_revoke:
-                    db.add(BonusTransaction(
-                        telegram_id=inviter.telegram_id, order_id=order.id,
-                        amount=-amount_to_revoke, kind="revoked",
-                        note=f"Списание бонуса за отменённый заказ №{order.id}",
-                    ))
     order.status = payload.status
     db.commit()
     db.refresh(order)
@@ -229,43 +236,8 @@ def record_order_refund(
     previous_refunded = order.refunded_amount
     order.refunded_amount = new_refunded
 
-    # Restore the buyer's originally spent bonuses in proportion to the cumulative refund.
-    buyer = db.scalar(select(ReferralProfile).where(
-        ReferralProfile.telegram_id == order.telegram_id
-    ).with_for_update())
-    if buyer is not None and order.bonus_used and gross_amount:
-        old_restore_target = order.bonus_used * previous_refunded // gross_amount
-        new_restore_target = order.bonus_used * new_refunded // gross_amount
-        restore_delta = new_restore_target - old_restore_target
-        if restore_delta > 0:
-            buyer.bonus_balance += restore_delta
-            db.add(BonusTransaction(
-                telegram_id=buyer.telegram_id, order_id=order.id,
-                amount=restore_delta, kind="restored",
-                note=f"Возврат бонусов за частичный возврат заказа №{order.id}",
-            ))
-
-    # Reverse the inviter reward proportionally; never create a negative balance.
-    reward = db.scalar(select(ReferralReward).where(
-        ReferralReward.order_id == order.id
-    ).with_for_update())
-    if reward is not None and gross_amount:
-        target_reversed = reward.reward_amount * new_refunded // gross_amount
-        reverse_delta = max(0, target_reversed - reward.reversed_amount)
-        if reverse_delta:
-            inviter = db.scalar(select(ReferralProfile).where(
-                ReferralProfile.telegram_id == reward.referrer_telegram_id
-            ).with_for_update())
-            revoke = min(inviter.bonus_balance, reverse_delta) if inviter else 0
-            if inviter is not None:
-                inviter.bonus_balance -= revoke
-            reward.reversed_amount += reverse_delta
-            if revoke:
-                db.add(BonusTransaction(
-                    telegram_id=reward.referrer_telegram_id, order_id=order.id,
-                    amount=-revoke, kind="revoked",
-                    note=f"Перерасчёт бонуса после возврата заказа №{order.id}",
-                ))
+    # Refund recording never changes bonus balances. Admins adjust bonuses manually
+    # from the dedicated bonus-management panel after reviewing the case.
 
     if new_refunded == gross_amount:
         order.payment_status = "refunded"
