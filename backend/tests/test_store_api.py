@@ -239,6 +239,47 @@ class StoreApiTests(unittest.TestCase):
         self.assertEqual(over_limit.status_code, 409)
         self.assertEqual(forbidden.status_code, 403)
 
+    def test_referral_discount_bonus_checkout_and_reward_are_server_calculated(self):
+        now = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
+        with self.sessions() as session:
+            session.add_all([
+                RegisteredUser(telegram_id=3101, created_at=now, last_seen_at=now),
+                RegisteredUser(telegram_id=3102, created_at=now, last_seen_at=now),
+            ])
+            session.flush()
+            session.add_all([
+                ReferralProfile(telegram_id=3101, referral_code="buyer-3101", referred_by=3102, bonus_balance=100000),
+                ReferralProfile(telegram_id=3102, referral_code="inviter-3102", bonus_balance=0),
+            ])
+            session.commit()
+
+        response = self.client.post(
+            "/api/orders", headers=self.headers(3101),
+            json={
+                "customer_name": "Buyer", "phone": "+998901234567",
+                "city": "Ташкент", "address": "Test street 1",
+                "items": [{"product_id": 1, "size": 41, "color": "Белый", "quantity": 1}],
+                "bonus_to_use": 100000,
+            },
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()["discount_amount"], 27500)
+        self.assertEqual(response.json()["bonus_used"], 100000)
+        self.assertEqual(response.json()["total_amount"], 422500)
+        self.assertEqual(response.json()["payment_status"], "pending")
+
+        with self.sessions() as session:
+            order = session.get(StoreOrder, response.json()["id"])
+            order.payment_status = "paid"
+            store._apply_paid_order(session, order)
+            session.commit()
+            self.assertEqual(session.get(ReferralProfile, 3101).bonus_balance, 0)
+            self.assertEqual(session.get(ReferralProfile, 3102).bonus_balance, 26125)
+            store._apply_paid_order(session, order)
+            session.commit()
+            self.assertEqual(session.get(ReferralProfile, 3102).bonus_balance, 26125)
+            self.assertEqual(session.query(ReferralReward).filter_by(order_id=order.id).count(), 1)
+
     def test_refunded_order_cannot_be_resurrected_by_stale_paid_status(self):
         order = StoreOrder(
             id=77, telegram_id=3001, customer_name="Buyer", phone="+998901234567",
