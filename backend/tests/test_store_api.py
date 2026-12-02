@@ -289,7 +289,7 @@ class StoreApiTests(unittest.TestCase):
         store._sync_payment_status(order, "paid", 95000)
         self.assertEqual(order.payment_status, "refunded")
 
-    def test_partial_and_full_refunds_recalculate_bonuses_proportionally(self):
+    def test_partial_and_full_refunds_do_not_change_bonus_balances(self):
         now = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
         with self.sessions() as session:
             session.add_all([
@@ -324,10 +324,10 @@ class StoreApiTests(unittest.TestCase):
         self.assertEqual(first.status_code, 200)
         self.assertEqual(first.json()["refunded_amount"], 25000)
         with self.sessions() as session:
-            self.assertEqual(session.get(ReferralProfile, 3001).bonus_balance, 1250)
-            self.assertEqual(session.get(ReferralProfile, 3002).bonus_balance, 3750)
+            self.assertEqual(session.get(ReferralProfile, 3001).bonus_balance, 0)
+            self.assertEqual(session.get(ReferralProfile, 3002).bonus_balance, 5000)
             reward = session.query(ReferralReward).filter_by(order_id=order_id).one()
-            self.assertEqual(reward.reversed_amount, 1250)
+            self.assertEqual(reward.reversed_amount, 0)
 
         second = self.client.post(
             f"/api/admin/orders/{order_id}/refund",
@@ -337,11 +337,11 @@ class StoreApiTests(unittest.TestCase):
         self.assertEqual(second.status_code, 200)
         self.assertEqual(second.json()["payment_status"], "refunded")
         with self.sessions() as session:
-            self.assertEqual(session.get(ReferralProfile, 3001).bonus_balance, 5000)
-            self.assertEqual(session.get(ReferralProfile, 3002).bonus_balance, 0)
+            self.assertEqual(session.get(ReferralProfile, 3001).bonus_balance, 0)
+            self.assertEqual(session.get(ReferralProfile, 3002).bonus_balance, 5000)
             self.assertEqual(session.get(StoreOrder, order_id).refunded_amount, 100000)
             reward = session.query(ReferralReward).filter_by(order_id=order_id).one()
-            self.assertEqual(reward.reversed_amount, 5000)
+            self.assertEqual(reward.reversed_amount, 0)
 
         excessive = self.client.post(
             f"/api/admin/orders/{order_id}/refund",
@@ -349,6 +349,38 @@ class StoreApiTests(unittest.TestCase):
             json={"amount": 1},
         )
         self.assertEqual(excessive.status_code, 409)
+
+    def test_admin_can_manually_credit_and_debit_bonus_by_telegram_id(self):
+        now = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
+        with self.sessions() as session:
+            session.add(RegisteredUser(telegram_id=3301, created_at=now, last_seen_at=now))
+            session.flush()
+            session.add(ReferralProfile(telegram_id=3301, referral_code="manual-3301", bonus_balance=2000))
+            session.commit()
+
+        credit = self.client.post("/api/admin/bonuses/adjust", headers=self.headers(ADMIN_ID), json={
+            "telegram_id": 3301, "amount": 5000, "action": "credit", "note": "Ручное начисление",
+        })
+        self.assertEqual(credit.status_code, 200)
+        self.assertEqual(credit.json()["bonus_balance"], 7000)
+
+        debit = self.client.post("/api/admin/bonuses/adjust", headers=self.headers(ADMIN_ID), json={
+            "telegram_id": 3301, "amount": 3000, "action": "debit", "note": "Корректировка после возврата",
+        })
+        self.assertEqual(debit.status_code, 200)
+        self.assertEqual(debit.json()["bonus_balance"], 4000)
+
+        insufficient = self.client.post("/api/admin/bonuses/adjust", headers=self.headers(ADMIN_ID), json={
+            "telegram_id": 3301, "amount": 5000, "action": "debit", "note": "Проверка остатка",
+        })
+        self.assertEqual(insufficient.status_code, 409)
+
+        with self.sessions() as session:
+            profile = session.get(ReferralProfile, 3301)
+            self.assertEqual(profile.bonus_balance, 4000)
+            transactions = session.query(BonusTransaction).filter_by(telegram_id=3301).order_by(BonusTransaction.id).all()
+            self.assertEqual([item.amount for item in transactions], [5000, -3000])
+            self.assertEqual([item.kind for item in transactions], ["admin_credit", "admin_debit"])
 
     def test_admin_can_manage_products_orders_and_view_stats(self):
         created = self.client.post(
