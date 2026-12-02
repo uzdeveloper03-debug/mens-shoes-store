@@ -13,7 +13,7 @@ import type {
 
 const categories = ["Все", "Классика", "Спортивная", "Повседневная"] as const;
 type Page = "shop" | "cart" | "profile" | "admin";
-type AdminTab = "orders" | "products" | "stats" | "admins" | "broadcast";
+type AdminTab = "orders" | "products" | "stats" | "admins" | "broadcast" | "bonuses";
 
 function Icon({
   name,
@@ -585,6 +585,7 @@ function AdminPanel({
   const [tab, setTab] = useState<AdminTab>("orders");
   const tabs: { key: AdminTab; label: string }[] = [
     { key: "orders", label: "Заказы" },
+    { key: "bonuses", label: "Бонусы" },
     { key: "products", label: "Товары" },
     { key: "stats", label: "Статистика" },
     { key: "broadcast", label: "Рассылка" },
@@ -672,7 +673,7 @@ function AdminPanel({
                 const amount = Number(raw);
                 if (!Number.isSafeInteger(amount) || amount <= 0 || amount > remaining) { onNotice("Укажите сумму от 1 до " + remaining); return; }
                 if (!window.confirm("Подтверждаете, что возврат этой суммы уже выполнен покупателю?")) return;
-                try { await api.recordRefund(order.id, amount); await refresh(); onNotice("Возврат учтён, бонусы пересчитаны"); }
+                try { await api.recordRefund(order.id, amount); await refresh(); onNotice("Возврат учтён. Бонусный баланс не менялся."); }
                 catch (error) { onNotice(error instanceof Error ? error.message : "Не удалось учесть возврат"); }
               }}>Учесть возврат</button></div>}
               <label className="status-field">Статус заказа
@@ -723,6 +724,41 @@ function AdminPanel({
             ))}
           </div>
         </>
+      )}
+
+      {tab === "bonuses" && (
+        <section className="admin-managers">
+          <h2>Управление бонусами</h2>
+          <p>Зачисляйте или списывайте бонусы вручную по Telegram ID. Возврат заказа сам по себе бонусный баланс не меняет. Каждая операция сохраняется в истории пользователя.</p>
+          <form onSubmit={async (event) => {
+            event.preventDefault();
+            const form = event.currentTarget;
+            const data = new FormData(form);
+            const telegramId = Number(data.get("telegram_id"));
+            const amount = Number(data.get("amount"));
+            const action = String(data.get("action")) as "credit" | "debit";
+            const note = String(data.get("note") ?? "").trim();
+            if (!Number.isSafeInteger(telegramId) || telegramId <= 0 || !Number.isSafeInteger(amount) || amount <= 0 || !note) {
+              onNotice("Проверьте Telegram ID, сумму и причину операции"); return;
+            }
+            const verb = action === "credit" ? "зачислить" : "списать";
+            if (!window.confirm(`Подтвердить: ${verb} ${formatPrice(amount)} пользователю с ID ${telegramId}?`)) return;
+            try {
+              setBusy(true);
+              const result = await api.adjustBonus(telegramId, amount, action, note);
+              form.reset();
+              onNotice(`Операция выполнена. Новый баланс: ${formatPrice(result.bonus_balance)}`);
+            } catch (error) {
+              onNotice(error instanceof Error ? error.message : "Не удалось изменить бонусный баланс");
+            } finally { setBusy(false); }
+          }}>
+            <label>Telegram ID пользователя<input name="telegram_id" type="number" min="1" step="1" required placeholder="Например, 123456789" /></label>
+            <label>Действие<select name="action" defaultValue="credit"><option value="credit">Зачислить бонусы</option><option value="debit">Списать бонусы</option></select></label>
+            <label>Сумма (сум)<input name="amount" type="number" min="1" max="1000000000" step="1" required placeholder="Например, 10000" /></label>
+            <label>Причина операции<input name="note" minLength={3} maxLength={240} required placeholder="Например, корректировка после возврата" /></label>
+            <button className="primary-button" disabled={busy}>{busy ? "Сохраняем…" : "Применить изменение"}</button>
+          </form>
+        </section>
       )}
       {tab === "stats" && stats && (
         <div className="stats-grid">
