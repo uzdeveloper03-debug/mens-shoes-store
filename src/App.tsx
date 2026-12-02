@@ -1,4 +1,4 @@
-import { cloneElement, isValidElement, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, cloneElement, isValidElement, useEffect, useMemo, useRef, useState } from "react";
 import { api, formatPrice, openPaymentLink } from "./api";
 import type {
   AdminAccount,
@@ -103,7 +103,7 @@ function translateValue(value: string, language: Language): string {
 function Localized({ language, children }: { language: Language; children: React.ReactNode }) {
   function walk(node: React.ReactNode): React.ReactNode {
     if (typeof node === "string") return translateValue(node, language);
-    if (Array.isArray(node)) return node.map((child, index) => <React.Fragment key={index}>{walk(child)}</React.Fragment>);
+    if (Array.isArray(node)) return node.map((child, index) => <Fragment key={index}>{walk(child)}</Fragment>);
     if (isValidElement<{ children?: React.ReactNode }>(node)) {
       const props = { ...node.props } as Record<string, unknown>;
       for (const key of ["placeholder", "aria-label", "title"]) {
