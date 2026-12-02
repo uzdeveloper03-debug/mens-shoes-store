@@ -7,12 +7,14 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.config import settings
 from app.dependencies import require_admin, require_owner
-from app.models import AdminAccount, Product, RegisteredUser, StoreOrder, StoreSetting
+from app.models import AdminAccount, BonusTransaction, Product, ReferralProfile, ReferralReward, RegisteredUser, StoreOrder, StoreSetting
 from app.schemas import (
     AdminStatsRead,
     AdministratorCreate,
     AdministratorRead,
     OrderRead,
+    OrderRefundCreate,
+    BonusAdjustmentCreate,
     OrderStatusUpdate,
     ProductCreate,
     ProductRead,
@@ -141,6 +143,38 @@ def delete_product(
     return product
 
 
+
+@router.post("/bonuses/adjust")
+def adjust_user_bonus(
+    payload: BonusAdjustmentCreate,
+    _: TelegramUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Manually credit or debit a user's bonus balance by Telegram ID."""
+    user = db.get(RegisteredUser, payload.telegram_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="Пользователь с таким Telegram ID не найден")
+    profile = db.scalar(
+        select(ReferralProfile)
+        .where(ReferralProfile.telegram_id == payload.telegram_id)
+        .with_for_update()
+    )
+    if profile is None:
+        raise HTTPException(status_code=409, detail="У пользователя ещё нет бонусного счёта")
+    delta = payload.amount if payload.action == "credit" else -payload.amount
+    if delta < 0 and profile.bonus_balance < payload.amount:
+        raise HTTPException(status_code=409, detail="Недостаточно бонусов для списания")
+    profile.bonus_balance += delta
+    db.add(BonusTransaction(
+        telegram_id=payload.telegram_id,
+        amount=delta,
+        kind="admin_credit" if delta > 0 else "admin_debit",
+        note=payload.note.strip(),
+    ))
+    db.commit()
+    return {"telegram_id": payload.telegram_id, "bonus_balance": profile.bonus_balance, "adjusted_amount": delta}
+
+
 @router.get("/orders", response_model=list[OrderRead])
 def list_orders(
     _: TelegramUser = Depends(require_admin),
@@ -164,10 +198,56 @@ def update_order_status(
             status_code=409,
             detail="Нельзя отправить заказ до подтверждения оплаты",
         )
+    previous_status = order.status
+    if payload.status == "cancelled" and previous_status != "cancelled":
+        buyer = db.scalar(select(ReferralProfile).where(ReferralProfile.telegram_id == order.telegram_id).with_for_update())
+        if order.payment_status != "paid" and order.discount_amount and buyer is not None:
+            other_paid_discount = db.scalar(select(StoreOrder.id).where(
+                StoreOrder.telegram_id == order.telegram_id,
+                StoreOrder.payment_status == "paid",
+                StoreOrder.discount_amount > 0,
+                StoreOrder.id != order.id,
+            ).limit(1))
+            if other_paid_discount is None:
+                buyer.discount_used = False
     order.status = payload.status
     db.commit()
     db.refresh(order)
     return order
+
+
+@router.post("/orders/{order_id}/refund")
+def record_order_refund(
+    order_id: int,
+    payload: OrderRefundCreate,
+    _: TelegramUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Record a refund already issued by the payment provider or by the store."""
+    order = db.scalar(select(StoreOrder).where(StoreOrder.id == order_id).with_for_update())
+    if order is None:
+        raise HTTPException(status_code=404, detail="Заказ не найден")
+    if order.payment_status != "paid":
+        raise HTTPException(status_code=409, detail="Возврат доступен только для оплаченного заказа")
+    gross_amount = order.total_amount + order.bonus_used
+    new_refunded = order.refunded_amount + payload.amount
+    if new_refunded > gross_amount:
+        raise HTTPException(status_code=400, detail="Сумма возвратов превышает сумму заказа")
+    previous_refunded = order.refunded_amount
+    order.refunded_amount = new_refunded
+
+    # Refund recording never changes bonus balances. Admins adjust bonuses manually
+    # from the dedicated bonus-management panel after reviewing the case.
+
+    if new_refunded == gross_amount:
+        order.payment_status = "refunded"
+    db.commit()
+    return {
+        "order_id": order.id,
+        "refunded_amount": order.refunded_amount,
+        "remaining_refundable": gross_amount - order.refunded_amount,
+        "payment_status": order.payment_status,
+    }
 
 
 @router.get("/stats", response_model=AdminStatsRead)

@@ -30,6 +30,9 @@ export interface StoreOrder {
   address: string;
   items: OrderLine[];
   total_amount: number;
+  discount_amount: number;
+  bonus_used: number;
+  refunded_amount: number;
   payment_status: string;
   status: OrderStatus;
   created_at: string;
@@ -64,4 +67,23 @@ export interface SessionInfo {
   is_owner: boolean;
   telegram_name: string | null;
   username: string | null;
+}
+
+export interface ReferralTransaction {
+  id: number;
+  amount: number;
+  kind: string;
+  note: string;
+  created_at: string;
+}
+
+export interface ReferralProfile {
+  referral_code: string;
+  referral_link: string;
+  bonus_balance: number;
+  invited_count: number;
+  successful_orders: number;
+  total_earned: number;
+  first_purchase_discount_eligible: boolean;
+  transactions: ReferralTransaction[];
 }

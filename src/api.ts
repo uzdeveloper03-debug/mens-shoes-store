@@ -4,6 +4,7 @@ import type {
   Product,
   SessionInfo,
   StoreOrder,
+  ReferralProfile,
 } from "./types";
 
 declare global {
@@ -80,12 +81,14 @@ export const api = {
   products: async () => (await request<Product[]>("/api/products")).map(resolveProductImage),
   session: () => request<SessionInfo>("/api/me"),
   myOrders: () => request<StoreOrder[]>("/api/orders"),
+  referral: () => request<ReferralProfile>("/api/referral"),
   createOrder: (payload: {
     customer_name: string;
     phone: string;
     city: string;
     address: string;
     items: { product_id: number; size: number; color: string; quantity: number }[];
+    bonus_to_use?: number;
   }) => request<StoreOrder>("/api/orders", { method: "POST", body: JSON.stringify(payload) }),
   createPayment: (orderId: number) =>
     request<PaymentLink>(`/api/orders/${orderId}/payment`, { method: "POST" }),
@@ -112,6 +115,10 @@ export const api = {
   adminOrders: () => request<StoreOrder[]>("/api/admin/orders"),
   updateOrder: (id: number, status: string) =>
     request<StoreOrder>(`/api/admin/orders/${id}`, { method: "PATCH", body: JSON.stringify({ status }) }),
+  recordRefund: (id: number, amount: number) =>
+    request<{ refunded_amount: number; remaining_refundable: number; payment_status: string }>(`/api/admin/orders/${id}/refund`, { method: "POST", body: JSON.stringify({ amount }) }),
+  adjustBonus: (telegram_id: number, amount: number, action: "credit" | "debit", note: string) =>
+    request<{ telegram_id: number; bonus_balance: number; adjusted_amount: number }>("/api/admin/bonuses/adjust", { method: "POST", body: JSON.stringify({ telegram_id, amount, action, note }) }),
   stats: () => request<AdminStats>("/api/admin/stats"),
   administrators: () => request<AdminAccount[]>("/api/admin/administrators"),
   addAdministrator: (telegram_id: number) =>

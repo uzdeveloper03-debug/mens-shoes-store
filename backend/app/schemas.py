@@ -82,6 +82,7 @@ class OrderCreate(BaseModel):
     city: City
     address: str = Field(min_length=3, max_length=300)
     items: list[OrderItemInput] = Field(min_length=1, max_length=30)
+    bonus_to_use: int = Field(default=0, ge=0, le=1_000_000_000)
 
     @field_validator("customer_name", "phone", "address")
     @classmethod
@@ -111,6 +112,9 @@ class OrderRead(BaseModel):
     address: str
     items: list[OrderItemRead]
     total_amount: int
+    discount_amount: int = 0
+    bonus_used: int = 0
+    refunded_amount: int = 0
     payment_status: str
     status: str
     created_at: datetime
@@ -120,6 +124,17 @@ class OrderRead(BaseModel):
 
 class OrderStatusUpdate(BaseModel):
     status: OrderStatus
+
+
+class OrderRefundCreate(BaseModel):
+    amount: int = Field(gt=0, le=1_000_000_000)
+
+
+class BonusAdjustmentCreate(BaseModel):
+    telegram_id: int = Field(gt=0)
+    amount: int = Field(gt=0, le=1_000_000_000)
+    action: Literal["credit", "debit"]
+    note: str = Field(min_length=3, max_length=240)
 
 
 class AdministratorCreate(BaseModel):
@@ -146,3 +161,14 @@ class AdminStatsRead(BaseModel):
     total_revenue: int
     total_products: int
     total_users: int
+
+
+class ReferralProfileRead(BaseModel):
+    referral_code: str
+    referral_link: str
+    bonus_balance: int
+    invited_count: int
+    successful_orders: int
+    total_earned: int
+    first_purchase_discount_eligible: bool = False
+    transactions: list[dict]

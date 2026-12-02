@@ -8,11 +8,12 @@ import type {
   Product,
   SessionInfo,
   StoreOrder,
+  ReferralProfile,
 } from "./types";
 
 const categories = ["Все", "Классика", "Спортивная", "Повседневная"] as const;
 type Page = "shop" | "cart" | "profile" | "admin";
-type AdminTab = "orders" | "products" | "stats" | "admins" | "broadcast";
+type AdminTab = "orders" | "products" | "stats" | "admins" | "broadcast" | "bonuses";
 
 function Icon({
   name,
@@ -115,6 +116,8 @@ function App() {
   const [cart, setCart] = useState<CartItem[]>(readCart);
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [orders, setOrders] = useState<StoreOrder[]>([]);
+  const [referral, setReferral] = useState<ReferralProfile | null>(null);
+  const [bonusToUse, setBonusToUse] = useState(0);
   const [page, setPage] = useState<Page>("shop");
   const [activeCategory, setActiveCategory] = useState<string>("Все");
   const [search, setSearch] = useState("");
@@ -136,7 +139,7 @@ function App() {
       .catch((error: Error) => setNotice(error.message))
       .finally(() => setLoading(false));
     if (window.Telegram?.WebApp?.initData) {
-      api.session().then(setSession).catch(() => setSession(null));
+      api.session().then((value) => { setSession(value); return api.referral().then(setReferral).catch((error: Error) => setNotice(error.message)); }).catch(() => setSession(null));
     }
   }, []);
 
@@ -153,8 +156,8 @@ function App() {
   useEffect(() => {
     if (page !== "profile" || !session) return;
     setOrdersLoading(true);
-    api.myOrders()
-      .then(setOrders)
+    Promise.all([api.myOrders(), api.referral()])
+      .then(([nextOrders, nextReferral]) => { setOrders(nextOrders); setReferral(nextReferral); })
       .catch((error: Error) => setNotice(error.message))
       .finally(() => setOrdersLoading(false));
   }, [page, session]);
@@ -169,6 +172,9 @@ function App() {
   }, [products, activeCategory, search]);
   const itemCount = cart.reduce((sum, item) => sum + item.quantity, 0);
   const total = cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
+  const firstPurchaseDiscount = referral?.first_purchase_discount_eligible ? Math.floor(total * 0.05) : 0;
+  const checkoutTotal = total - firstPurchaseDiscount;
+  const maxBonusToUse = Math.min(referral?.bonus_balance ?? 0, checkoutTotal);
 
   function addToCart() {
     if (!selectedProduct || selectedSize === null) return;
@@ -253,6 +259,7 @@ function App() {
         phone: String(data.get("phone")),
         city: String(data.get("city")),
         address: `${String(data.get("street")).trim()}, дом ${String(data.get("house")).trim()}`,
+        bonus_to_use: bonusToUse,
         items: cart.map(({ product, size, color, quantity }) => ({
           product_id: product.id,
           size,
@@ -261,6 +268,7 @@ function App() {
         })),
       });
       setPlacedOrder(order);
+      setBonusToUse(0);
       setCart([]);
       setOrders((current) => [order, ...current]);
       setNotice(`Заказ №${order.id} создан. Создаём ссылку оплаты…`);
@@ -404,6 +412,11 @@ function App() {
                 <span>Товаров: {itemCount}</span>
                 <span>Сумма заказа</span>
                 <strong>{formatPrice(total)}</strong>
+                {firstPurchaseDiscount > 0 && <><span>Скидка за приглашение · 5%</span><strong>−{formatPrice(firstPurchaseDiscount)}</strong></>}
+                <span>К оплате до бонусов</span>
+                <strong>{formatPrice(checkoutTotal)}</strong>
+                {referral && referral.bonus_balance > 0 && <label className="bonus-checkout">Использовать бонусы (доступно {formatPrice(referral.bonus_balance)})<input type="number" min="0" max={maxBonusToUse} step="1" value={bonusToUse} onChange={(event) => setBonusToUse(Math.max(0, Math.min(Number(event.target.value) || 0, maxBonusToUse)))} /></label>}
+                {bonusToUse > 0 && <><span>Остаток к оплате</span><strong>{formatPrice(checkoutTotal - bonusToUse)}</strong></>}
               </div>
               <p className="payment-unavailable">После создания заказа откроется защищённая страница TolovGo.</p>
               <button className="primary-button full-button" type="submit" disabled={orderSubmitting}>
@@ -462,6 +475,8 @@ function App() {
                 <div className="profile-avatar"><Icon name="profile" size={24} /></div>
                 <div><strong>{session.telegram_name || (session.username ? `@${session.username}` : "Покупатель")}</strong><span>{session.username ? `@${session.username}` : `Telegram ID · ${session.telegram_id}`}</span></div>
               </div>
+              {referral && <section className="referral-card"><p className="eyebrow">ПРИГЛАСИ ДРУГА</p><h2>Бонусный счёт</h2><strong className="referral-balance">{formatPrice(referral.bonus_balance)}</strong><p>Друг получит скидку 5% на первую покупку, а ты — 5% бонусами после его оплаты.</p><button className="primary-button full-button" onClick={() => { void navigator.clipboard.writeText(referral.referral_link).then(() => setNotice("Реферальная ссылка скопирована")).catch(() => setNotice(referral.referral_link)); }}>Скопировать ссылку</button><div className="referral-stats"><span>Приглашено: <b>{referral.invited_count}</b></span><span>Покупок: <b>{referral.successful_orders}</b></span><span>Всего начислено: <b>{formatPrice(referral.total_earned)}</b></span></div>{referral.transactions.length > 0 && <div className="referral-history"><h3>История бонусов</h3>{referral.transactions.map((item) => <div key={item.id}><span>{item.note}</span><b>{item.amount > 0 ? "+" : ""}{formatPrice(item.amount)}</b></div>)}</div>}</section>}
+
               <div className="catalog-heading"><h2>История заказов</h2></div>
               {ordersLoading ? <div className="empty-state">Загружаем заказы...</div> : orders.length ? (
                 <div className="order-history">
@@ -570,6 +585,7 @@ function AdminPanel({
   const [tab, setTab] = useState<AdminTab>("orders");
   const tabs: { key: AdminTab; label: string }[] = [
     { key: "orders", label: "Заказы" },
+    { key: "bonuses", label: "Бонусы" },
     { key: "products", label: "Товары" },
     { key: "stats", label: "Статистика" },
     { key: "broadcast", label: "Рассылка" },
@@ -648,7 +664,18 @@ function AdminPanel({
               <ul className="order-items">
                 {order.items.map((item, index) => <li key={`${item.product_id}-${item.size}-${item.color}-${index}`}><span>{item.name} · {item.color}, EU {item.size} × {item.quantity}</span><b>{formatPrice(item.price * item.quantity)}</b></li>)}
               </ul>
-              <div className="history-summary"><b>{formatPrice(order.total_amount)}</b><span className="payment-status">Оплата: {order.payment_status === "paid" ? "подтверждена" : "не подтверждена"}</span></div>
+              <div className="history-summary"><b>{formatPrice(order.total_amount)}</b><span className="payment-status">Оплата: {order.payment_status === "paid" ? "подтверждена" : order.payment_status === "refunded" ? "возвращена" : "не подтверждена"}</span></div>
+              {order.payment_status === "paid" && <div className="refund-control"><span>Возвращено: {formatPrice(order.refunded_amount || 0)}</span><button type="button" className="text-button" onClick={async () => {
+                const gross = order.total_amount + order.bonus_used;
+                const remaining = gross - (order.refunded_amount || 0);
+                const raw = window.prompt("Сумма уже выполненного возврата (сум):", String(remaining));
+                if (raw === null) return;
+                const amount = Number(raw);
+                if (!Number.isSafeInteger(amount) || amount <= 0 || amount > remaining) { onNotice("Укажите сумму от 1 до " + remaining); return; }
+                if (!window.confirm("Подтверждаете, что возврат этой суммы уже выполнен покупателю?")) return;
+                try { await api.recordRefund(order.id, amount); await refresh(); onNotice("Возврат учтён. Бонусный баланс не менялся."); }
+                catch (error) { onNotice(error instanceof Error ? error.message : "Не удалось учесть возврат"); }
+              }}>Учесть возврат</button></div>}
               <label className="status-field">Статус заказа
                 <select value={order.status} onChange={async (event) => {
                   try { await api.updateOrder(order.id, event.target.value); await refresh(); }
@@ -697,6 +724,41 @@ function AdminPanel({
             ))}
           </div>
         </>
+      )}
+
+      {tab === "bonuses" && (
+        <section className="admin-managers">
+          <h2>Управление бонусами</h2>
+          <p>Зачисляйте или списывайте бонусы вручную по Telegram ID. Возврат заказа сам по себе бонусный баланс не меняет. Каждая операция сохраняется в истории пользователя.</p>
+          <form onSubmit={async (event) => {
+            event.preventDefault();
+            const form = event.currentTarget;
+            const data = new FormData(form);
+            const telegramId = Number(data.get("telegram_id"));
+            const amount = Number(data.get("amount"));
+            const action = String(data.get("action")) as "credit" | "debit";
+            const note = String(data.get("note") ?? "").trim();
+            if (!Number.isSafeInteger(telegramId) || telegramId <= 0 || !Number.isSafeInteger(amount) || amount <= 0 || !note) {
+              onNotice("Проверьте Telegram ID, сумму и причину операции"); return;
+            }
+            const verb = action === "credit" ? "зачислить" : "списать";
+            if (!window.confirm(`Подтвердить: ${verb} ${formatPrice(amount)} пользователю с ID ${telegramId}?`)) return;
+            try {
+              setBusy(true);
+              const result = await api.adjustBonus(telegramId, amount, action, note);
+              form.reset();
+              onNotice(`Операция выполнена. Новый баланс: ${formatPrice(result.bonus_balance)}`);
+            } catch (error) {
+              onNotice(error instanceof Error ? error.message : "Не удалось изменить бонусный баланс");
+            } finally { setBusy(false); }
+          }}>
+            <label>Telegram ID пользователя<input name="telegram_id" type="number" min="1" step="1" required placeholder="Например, 123456789" /></label>
+            <label>Действие<select name="action" defaultValue="credit"><option value="credit">Зачислить бонусы</option><option value="debit">Списать бонусы</option></select></label>
+            <label>Сумма (сум)<input name="amount" type="number" min="1" max="1000000000" step="1" required placeholder="Например, 10000" /></label>
+            <label>Причина операции<input name="note" minLength={3} maxLength={240} required placeholder="Например, корректировка после возврата" /></label>
+            <button className="primary-button" disabled={busy}>{busy ? "Сохраняем…" : "Применить изменение"}</button>
+          </form>
+        </section>
       )}
       {tab === "stats" && stats && (
         <div className="stats-grid">
