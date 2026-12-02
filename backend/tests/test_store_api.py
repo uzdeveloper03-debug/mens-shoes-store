@@ -239,6 +239,15 @@ class StoreApiTests(unittest.TestCase):
         self.assertEqual(over_limit.status_code, 409)
         self.assertEqual(forbidden.status_code, 403)
 
+    def test_refunded_order_cannot_be_resurrected_by_stale_paid_status(self):
+        order = StoreOrder(
+            id=77, telegram_id=3001, customer_name="Buyer", phone="+998901234567",
+            city="Ташкент", address="Test street 1", items=[], total_amount=95000,
+            bonus_used=5000, payment_status="refunded", status="new",
+        )
+        store._sync_payment_status(order, "paid", 95000)
+        self.assertEqual(order.payment_status, "refunded")
+
     def test_partial_and_full_refunds_recalculate_bonuses_proportionally(self):
         now = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
         with self.sessions() as session:
