@@ -117,6 +117,8 @@ export const api = {
     request<StoreOrder>(`/api/admin/orders/${id}`, { method: "PATCH", body: JSON.stringify({ status }) }),
   recordRefund: (id: number, amount: number) =>
     request<{ refunded_amount: number; remaining_refundable: number; payment_status: string }>(`/api/admin/orders/${id}/refund`, { method: "POST", body: JSON.stringify({ amount }) }),
+  adjustBonus: (telegram_id: number, amount: number, action: "credit" | "debit", note: string) =>
+    request<{ telegram_id: number; bonus_balance: number; adjusted_amount: number }>("/api/admin/bonuses/adjust", { method: "POST", body: JSON.stringify({ telegram_id, amount, action, note }) }),
   stats: () => request<AdminStats>("/api/admin/stats"),
   administrators: () => request<AdminAccount[]>("/api/admin/administrators"),
   addAdministrator: (telegram_id: number) =>
