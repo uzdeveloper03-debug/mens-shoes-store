@@ -480,7 +480,7 @@ function App() {
                 <article className="product-card" key={product.id}>
                   <button className="product-image" onClick={() => openProduct(product)} aria-label={`Подробнее: ${product.name}`}>
                     {product.image_url ? <img src={product.image_url} alt={product.name} loading="lazy" /> : <div className="image-placeholder">QADAM</div>}
-                    <span className="product-tag">{product.category}</span>
+                    <span className="product-tag">{translateValue(product.category, language)}</span>
                     <span className="image-arrow"><Icon name="arrow" size={16} /></span>
                   </button>
                   <div className="product-meta">
@@ -639,7 +639,7 @@ function App() {
               <div className="catalog-heading"><h2>История заказов</h2></div>
               {ordersLoading ? <div className="empty-state">Загружаем заказы...</div> : orders.length ? (
                 <div className="order-history">
-                  {orders.map((order) => <OrderCard key={order.id} order={order} />)}
+                  {orders.map((order) => <OrderCard key={order.id} order={order} language={language} />)}
                 </div>
               ) : <div className="empty-state">Пока заказов нет.</div>}
             </>
@@ -652,6 +652,7 @@ function App() {
       {page === "admin" && session?.is_admin && (
         <AdminPanel
           session={session}
+          language={language}
           onBack={() => setPage("shop")}
           onNotice={setNotice}
           onProductsChanged={() => api.products().then(setProducts).catch((error: Error) => setNotice(error.message))}
@@ -676,7 +677,7 @@ function App() {
             <button className="close-button" onClick={() => setSelectedProduct(null)} aria-label="Закрыть"><Icon name="close" /></button>
             <div className="sheet-image">{selectedProduct.image_url && <img src={selectedProduct.image_url} alt={selectedProduct.name} />}</div>
             <div className="sheet-content">
-              <div className="eyebrow muted">{selectedProduct.category}</div>
+              <div className="eyebrow muted">{translateValue(selectedProduct.category, language)}</div>
               <h2>{selectedProduct.name}</h2>
               <p>{selectedProduct.description}</p>
               <strong className="sheet-price">{formatPrice(selectedProduct.price)}</strong>
@@ -706,15 +707,15 @@ function App() {
           </section>
         </div>
       )}
-      {notice && <div className="toast" role="status">{notice}</div>}
+      {notice && <div className="toast" role="status">{translateValue(notice, language)}</div>}
     </main></Localized>
   );
 }
 
-function OrderCard({ order }: { order: StoreOrder }) {
+function OrderCard({ order, language }: { order: StoreOrder; language: Language }) {
   const statusLabels = { new: "Новый", confirmed: "Подтверждён", shipped: "Отправлен", cancelled: "Отменён" };
   return (
-    <article className="history-card">
+    <Localized language={language}><article className="history-card">
       <div className="history-heading"><strong>Заказ №{order.id}</strong><span>{new Date(order.created_at).toLocaleDateString("ru-RU")}</span></div>
       <ul className="order-items">
         {order.items.map((item, index) => (
@@ -726,17 +727,19 @@ function OrderCard({ order }: { order: StoreOrder }) {
       </ul>
       <div className="history-summary"><span>{statusLabels[order.status as keyof typeof statusLabels] ?? order.status}</span><b>{formatPrice(order.total_amount)}</b></div>
       <div className="payment-status">Оплата: {order.payment_status === "paid" ? "подтверждена" : "ожидает оплаты · не оплачено"}</div>
-    </article>
+    </article></Localized>
   );
 }
 
 function AdminPanel({
   session,
+  language,
   onBack,
   onNotice,
   onProductsChanged,
 }: {
   session: SessionInfo;
+  language: Language;
   onBack: () => void;
   onNotice: (message: string) => void;
   onProductsChanged: () => void;
@@ -805,7 +808,7 @@ function AdminPanel({
   }
 
   return (
-    <section className="page-content inner-page admin-page">
+    <Localized language={language}><section className="page-content inner-page admin-page">
       <div className="admin-title">
         <button className="icon-button" onClick={onBack} aria-label="Назад"><Icon name="back" /></button>
         <div><p className="eyebrow"><span /> QADAM · УПРАВЛЕНИЕ</p><h1>Админ.</h1></div>
@@ -873,7 +876,7 @@ function AdminPanel({
             {products.map((product) => (
               <article className={`product-admin-row ${!product.is_visible ? "is-hidden" : ""}`} key={product.id}>
                 <div className="cart-thumb">{product.image_url && <img src={product.image_url} alt="" />}</div>
-                <div className="product-admin-info"><strong>{product.name}</strong><span>{formatPrice(product.price)} · {product.category} · {product.is_visible ? "В наличии" : "Скрыт"}</span></div>
+                <div className="product-admin-info"><strong>{product.name}</strong><span>{formatPrice(product.price)} · {translateValue(product.category, language)} · {product.is_visible ? "В наличии" : "Скрыт"}</span></div>
                 <button className="text-button" onClick={() => setEditing(product.id)}>Изменить</button>
                 {product.is_visible && <button className="icon-button danger-button" onClick={async () => {
                   try { await api.deleteProduct(product.id); await refresh(); onProductsChanged(); onNotice("Товар убран из каталога"); }
@@ -968,7 +971,7 @@ function AdminPanel({
           }}>Удалить</button></div>)}
         </section>
       )}
-    </section>
+    </section></Localized>
   );
 }
 
