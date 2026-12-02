@@ -12,14 +12,14 @@ import type {
 } from "./types";
 
 const categories = ["Все", "Классика", "Спортивная", "Повседневная"] as const;
-type Page = "shop" | "cart" | "profile" | "admin";
+type Page = "shop" | "cart" | "bonuses" | "profile" | "admin";
 type AdminTab = "orders" | "products" | "stats" | "admins" | "broadcast" | "bonuses";
 
 function Icon({
   name,
   size = 20,
 }: {
-  name: "bag" | "arrow" | "close" | "plus" | "minus" | "admin" | "back" | "shop" | "profile" | "search" | "trash";
+  name: "bag" | "arrow" | "close" | "plus" | "minus" | "admin" | "back" | "shop" | "profile" | "search" | "trash" | "gift";
   size?: number;
 }) {
   const common = {
@@ -45,6 +45,7 @@ function Icon({
     profile: <><circle cx="12" cy="8" r="4" /><path d="M5 21a7 7 0 0 1 14 0" /></>,
     search: <><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4.5 4.5" /></>,
     trash: <><path d="M4 7h16M10 11v6M14 11v6" /><path d="m5 7 1 14h12l1-14M9 7V4h6v3" /></>,
+    gift: <><rect x="3" y="9" width="18" height="12" rx="2" /><path d="M12 9v12M2 9h20V5H2z" /><path d="M12 5c-2.8 0-4.5-1-4.5-2.5S9 1 10.5 2.5L12 5Zm0 0c2.8 0 4.5-1 4.5-2.5S15 1 13.5 2.5L12 5Z" /></>,
   };
   return <svg {...common}>{paths[name]}</svg>;
 }
@@ -156,10 +157,15 @@ function App() {
   useEffect(() => {
     if (page !== "profile" || !session) return;
     setOrdersLoading(true);
-    Promise.all([api.myOrders(), api.referral()])
-      .then(([nextOrders, nextReferral]) => { setOrders(nextOrders); setReferral(nextReferral); })
+    api.myOrders()
+      .then(setOrders)
       .catch((error: Error) => setNotice(error.message))
       .finally(() => setOrdersLoading(false));
+  }, [page, session]);
+
+  useEffect(() => {
+    if (page !== "bonuses" || !session) return;
+    api.referral().then(setReferral).catch((error: Error) => setNotice(error.message));
   }, [page, session]);
 
   const visibleProducts = useMemo(() => {
@@ -290,6 +296,7 @@ function App() {
   const nav = [
     { key: "shop" as const, label: "Магазин", icon: "shop" as const },
     { key: "cart" as const, label: "Корзина", icon: "bag" as const },
+    { key: "bonuses" as const, label: "Бонусы", icon: "gift" as const },
     { key: "profile" as const, label: "Профиль", icon: "profile" as const },
     ...(session?.is_admin ? [{ key: "admin" as const, label: "Админ", icon: "admin" as const }] : []),
   ];
@@ -465,6 +472,34 @@ function App() {
         </section>
       )}
 
+      {page === "bonuses" && (
+        <section className="page-content inner-page bonuses-page">
+          <p className="eyebrow"><span /> QADAM · БОНУСНАЯ ПРОГРАММА</p>
+          <h1>Бонусы.</h1>
+          {session && referral ? (
+            <>
+              <div className="bonus-wallet">
+                <span>ВАШ БАЛАНС</span>
+                <strong>{formatPrice(referral.bonus_balance)}</strong>
+                <small>1 бонус = 1 сум</small>
+              </div>
+              <div className="bonus-invite">
+                <div className="bonus-invite-icon"><Icon name="gift" size={23} /></div>
+                <div><strong>Пригласи друга</strong><p>Друг получит −5%, ты — +5% бонусами после оплаты.</p></div>
+                <button className="primary-button full-button" onClick={() => { void navigator.clipboard.writeText(referral.referral_link).then(() => setNotice("Ссылка скопирована")).catch(() => setNotice(referral.referral_link)); }}>Скопировать ссылку <Icon name="arrow" size={16} /></button>
+              </div>
+              <div className="bonus-stats">
+                <div><strong>{referral.invited_count}</strong><span>Друзей</span></div>
+                <div><strong>{referral.successful_orders}</strong><span>Покупок</span></div>
+                <div><strong>{formatPrice(referral.total_earned)}</strong><span>Начислено</span></div>
+              </div>
+              <div className="catalog-heading bonus-history-title"><h2>История операций</h2></div>
+              {referral.transactions.length ? <div className="bonus-transactions">{referral.transactions.map((item) => <div key={item.id}><span>{item.note}</span><strong className={item.amount >= 0 ? "positive" : "negative"}>{item.amount > 0 ? "+" : ""}{formatPrice(item.amount)}</strong></div>)}</div> : <div className="empty-state">Пока нет операций</div>}
+            </>
+          ) : session ? <div className="empty-state">Загружаем бонусный счёт…</div> : <div className="empty-state profile-prompt">Открой магазин через Telegram, чтобы увидеть бонусный счёт.</div>}
+        </section>
+      )}
+
       {page === "profile" && (
         <section className="page-content inner-page profile-page">
           <p className="eyebrow"><span /> ЛИЧНЫЙ КАБИНЕТ</p>
@@ -475,7 +510,7 @@ function App() {
                 <div className="profile-avatar"><Icon name="profile" size={24} /></div>
                 <div><strong>{session.telegram_name || (session.username ? `@${session.username}` : "Покупатель")}</strong><span>{session.username ? `@${session.username}` : `Telegram ID · ${session.telegram_id}`}</span></div>
               </div>
-              {referral && <section className="referral-card"><p className="eyebrow">ПРИГЛАСИ ДРУГА</p><h2>Бонусный счёт</h2><strong className="referral-balance">{formatPrice(referral.bonus_balance)}</strong><p>Друг получит скидку 5% на первую покупку, а ты — 5% бонусами после его оплаты.</p><button className="primary-button full-button" onClick={() => { void navigator.clipboard.writeText(referral.referral_link).then(() => setNotice("Реферальная ссылка скопирована")).catch(() => setNotice(referral.referral_link)); }}>Скопировать ссылку</button><div className="referral-stats"><span>Приглашено: <b>{referral.invited_count}</b></span><span>Покупок: <b>{referral.successful_orders}</b></span><span>Всего начислено: <b>{formatPrice(referral.total_earned)}</b></span></div>{referral.transactions.length > 0 && <div className="referral-history"><h3>История бонусов</h3>{referral.transactions.map((item) => <div key={item.id}><span>{item.note}</span><b>{item.amount > 0 ? "+" : ""}{formatPrice(item.amount)}</b></div>)}</div>}</section>}
+              
 
               <div className="catalog-heading"><h2>История заказов</h2></div>
               {ordersLoading ? <div className="empty-state">Загружаем заказы...</div> : orders.length ? (

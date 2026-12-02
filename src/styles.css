@@ -385,3 +385,40 @@ html, body {
   .filter { font-size: 11px; }
   .nav-item { font-size: 9px; }
 }
+
+
+/* Compact dedicated rewards area */
+.bonuses-page { padding-bottom: 22px; }
+.bonus-wallet {
+  margin: 22px 0 14px; padding: 24px 22px; display: grid; gap: 9px;
+  border: 1px solid rgba(25,230,83,.28); border-radius: 22px;
+  background: radial-gradient(ellipse at 100% 0%, rgba(25,230,83,.18), transparent 58%), linear-gradient(135deg, #111a13, #0b100c);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 16px 40px rgba(0,0,0,.24);
+}
+.bonus-wallet span { color: #9eaaa0; font-size: 9px; letter-spacing: .16em; }
+.bonus-wallet strong { color: #f5fff6; font: 800 clamp(30px, 8vw, 42px)/1.1 "DM Sans", sans-serif; letter-spacing: -.055em; }
+.bonus-wallet small { color: #89978c; font-size: 10px; }
+.bonus-invite { padding: 18px; display: grid; grid-template-columns: 42px 1fr; gap: 12px; align-items: center; border: 1px solid var(--line); border-radius: 19px; background: rgba(17,22,18,.92); }
+.bonus-invite-icon { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 14px; color: var(--green); background: rgba(25,230,83,.10); }
+.bonus-invite > div:nth-child(2) strong { font-size: 13px; }
+.bonus-invite p { margin: 5px 0 0; color: #9ba69d; font-size: 10px; line-height: 1.55; }
+.bonus-invite .primary-button { grid-column: 1 / -1; min-height: 45px; margin-top: 4px; }
+.bonus-stats { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; margin: 13px 0 25px; }
+.bonus-stats > div { min-width: 0; padding: 13px 9px; display: grid; gap: 5px; border: 1px solid var(--line); border-radius: 15px; background: rgba(16,20,17,.8); }
+.bonus-stats strong { overflow-wrap: anywhere; font-size: 14px; }
+.bonus-stats span { color: #8f9a91; font-size: 9px; }
+.bonus-history-title { margin-bottom: 12px; }
+.bonus-transactions { display: grid; gap: 8px; }
+.bonus-transactions > div { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 13px 14px; border: 1px solid var(--line); border-radius: 13px; background: rgba(16,20,17,.8); }
+.bonus-transactions span { min-width: 0; color: #aab3ab; font-size: 10px; line-height: 1.45; }
+.bonus-transactions strong { white-space: nowrap; font-size: 11px; }
+.bonus-transactions .positive { color: var(--green); }
+.bonus-transactions .negative { color: #f09a8d; }
+.nav-item { font-size: 9px; }
+.nav-item svg { width: 22px; height: 22px; }
+@media (max-width: 390px) {
+  .bonus-invite { padding: 14px; }
+  .bonus-stats { gap: 6px; }
+  .bonus-stats > div { padding: 11px 7px; }
+  .bonus-stats strong { font-size: 12px; }
+}
