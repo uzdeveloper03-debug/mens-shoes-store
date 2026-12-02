@@ -71,12 +71,12 @@ async def start(message: Message, bot: Bot):
             InlineKeyboardButton(text="Открыть магазин", web_app=WebAppInfo(url=settings.webapp_url))
         ]]
     )
-    # Reuse the exact photo already published in the store's Telegram media channel.
+    # Reuse the photo published in the store's Telegram media channel (post 11).
     # Telegram copies the channel post directly, so no manual upload or file_id is needed.
     await bot.copy_message(
         chat_id=message.chat.id,
         from_chat_id=settings.telegram_media_chat_id,
-        message_id=8,
+        message_id=11,
         reply_markup=keyboard,
     )
 
