@@ -81,8 +81,10 @@ async def _get_tolovgo_status(external_order_id: int) -> dict:
 def _sync_payment_status(order: StoreOrder, provider_status: str, provider_amount: int) -> None:
     if provider_amount != order.total_amount:
         raise HTTPException(status_code=409, detail="Сумма платежа не совпадает с суммой заказа")
-    # A stale "cancelled"/"expired" response must never undo a confirmed payment.
-    # Only an explicit full-refund status may transition a paid order again.
+    # Payment and refund states are terminal: stale provider polling must not
+    # resurrect a manually refunded order or undo a confirmed payment.
+    if order.payment_status == "refunded":
+        return
     if order.payment_status == "paid" and provider_status != "refunded":
         return
     if provider_status in {"paid", "expired", "cancelled", "refunded"}:
