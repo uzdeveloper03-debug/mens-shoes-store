@@ -130,6 +130,13 @@ class OrderRefundCreate(BaseModel):
     amount: int = Field(gt=0, le=1_000_000_000)
 
 
+class BonusAdjustmentCreate(BaseModel):
+    telegram_id: int = Field(gt=0)
+    amount: int = Field(gt=0, le=1_000_000_000)
+    action: Literal["credit", "debit"]
+    note: str = Field(min_length=3, max_length=240)
+
+
 class AdministratorCreate(BaseModel):
     telegram_id: int = Field(gt=0)
 
