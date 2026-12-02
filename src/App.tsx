@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, cloneElement, isValidElement, useEffect, useMemo, useRef, useState } from "react";
 import { api, formatPrice, openPaymentLink } from "./api";
 import type {
   AdminAccount,
@@ -12,6 +12,111 @@ import type {
 } from "./types";
 
 const categories = ["Все", "Классика", "Спортивная", "Повседневная"] as const;
+
+type Language = "ru" | "uz";
+const uzText: Record<string, string> = {
+  "МУЖСКАЯ ОБУВЬ · ТАШКЕНТ":"ERKAKLAR OYOQ KIYIMI · TOSHKENT",
+  "КОЛЛЕКЦИЯ ДЛЯ КАЖДОГО ДНЯ":"HAR KUN UCHUN TO‘PLAM",
+  "Найди свою":"O‘ZINGGA MOS",
+  "пару.":"JUFTLIKNI TOP.",
+  "Современная мужская обувь.":"Zamonaviy erkaklar oyoq kiyimi.",
+  "Выбирай свой ритм.":"O‘z uslubingni tanla.",
+  "Поиск по названию":"Nomi bo‘yicha qidirish",
+  "Очистить поиск":"Qidiruvni tozalash",
+  "Категории товаров":"Mahsulot toifalari",
+  "Все":"Barchasi","Классика":"Klassik","Спортивная":"Sport","Повседневная":"Kundalik",
+  "Каталог":"Katalog","МОДЕЛЕЙ":"MODEL",
+  "Загружаем каталог...":"Katalog yuklanmoqda...",
+  "Подробнее: ":"Batafsil: ","Выбрать размер":"O‘lchamni tanlash",
+  "По вашему запросу ничего не найдено.":"So‘rovingiz bo‘yicha hech narsa topilmadi.",
+  "В этой категории пока нет моделей.":"Bu toifada hozircha mahsulot yo‘q.",
+  "ВАШ ВЫБОР":"SIZNING TANLOVINGIZ","Заказ принят.":"Buyurtma qabul qilindi.",
+  "Оформление.":"Rasmiylashtirish.","Корзина.":"Savatcha.",
+  "Оплата подтверждена TolovGo.":"TolovGo to‘lovi tasdiqlandi.",
+  "К оплате":"To‘lov uchun","Оплата подтверждена":"To‘lov tasdiqlandi",
+  "Готовим оплату…":"To‘lov tayyorlanmoqda…","Перейти к оплате TolovGo":"TolovGo orqali to‘lash",
+  "Проверить статус оплаты":"To‘lov holatini tekshirish","Посмотреть заказ в профиле":"Buyurtmani profilda ko‘rish",
+  "Укажите адрес заново для этого заказа. Ранее введённый адрес не сохраняется.":"Bu buyurtma uchun manzilni qayta kiriting. Manzil saqlanmaydi.",
+  "Имя":"Ism","Ваше имя":"Ismingiz","Телефон":"Telefon","Город":"Shahar",
+  "Выберите город":"Shaharni tanlang","Ташкент":"Toshkent","Коканд":"Qo‘qon",
+  "Улица":"Ko‘cha","Название улицы":"Ko‘cha nomi","Дом":"Uy","№ дома":"Uy raqami",
+  "Товаров: ":"Mahsulotlar: ","Сумма заказа":"Buyurtma summasi",
+  "Скидка за приглашение · 5%":"Taklif chegirmasi · 5%","К оплате до бонусов":"Bonuslardan oldingi to‘lov",
+  "Использовать бонусы (доступно ":"Bonuslardan foydalanish (mavjud: ",
+  "Остаток к оплате":"Qolgan to‘lov","После создания заказа откроется защищённая страница TolovGo.":"Buyurtma yaratilgach, TolovGo xavfsiz to‘lov sahifasi ochiladi.",
+  "Создаём заказ…":"Buyurtma yaratilmoqda…","Создать заказ":"Buyurtma berish","Назад в корзину":"Savatchaga qaytish",
+  "Уменьшить количество":"Miqdorni kamaytirish","Увеличить количество":"Miqdorni oshirish","Удалить из корзины":"Savatchadan o‘chirish",
+  "Итого":"Jami","Оформить заказ":"Buyurtmani rasmiylashtirish",
+  "Оплата будет доступна после создания заказа. Статус изменится только после подтверждения TolovGo.":"To‘lov buyurtma yaratilgach ochiladi. Holat faqat TolovGo tasdiqlagandan so‘ng o‘zgaradi.",
+  "Корзина пока пуста":"Savatcha hozircha bo‘sh","Самое время найти свою пару.":"O‘zingizga mos juftlikni topish vaqti keldi.",
+  "Перейти в магазин":"Do‘konga o‘tish","Бонусная программа":"Bonus dasturi","Бонусы.":"Bonuslar.",
+  "ВАШ БАЛАНС":"SIZNING BALANSINGIZ","1 бонус = 1 сум":"1 bonus = 1 so‘m",
+  "Пригласи друга":"Do‘stingizni taklif qiling","Друг получит −5%, ты — +5% бонусами после оплаты.":"Do‘stingiz 5% chegirma oladi, sizga esa to‘lovdan so‘ng 5% bonus beriladi.",
+  "Скопировать ссылку":"Havolani nusxalash","Друзей":"Do‘stlar","Покупок":"Xaridlar","Начислено":"Hisoblangan",
+  "История операций":"Amaliyotlar tarixi","Пока нет операций":"Hozircha amaliyotlar yo‘q",
+  "Загружаем бонусный счёт…":"Bonus hisobi yuklanmoqda…",
+  "Открой магазин через Telegram, чтобы увидеть бонусный счёт.":"Bonus hisobini ko‘rish uchun do‘konni Telegram orqali oching.",
+  "ЛИЧНЫЙ КАБИНЕТ":"SHAXSIY KABINET","Профиль.":"Profil.","Покупатель":"Xaridor",
+  "История заказов":"Buyurtmalar tarixi","Загружаем заказы...":"Buyurtmalar yuklanmoqda...",
+  "Пока заказов нет.":"Hozircha buyurtmalar yo‘q.",
+  "Профиль и история заказов доступны при открытии магазина через Telegram.":"Profil va buyurtmalar tarixi do‘kon Telegram orqali ochilganda mavjud.",
+  "Основная навигация":"Asosiy navigatsiya","Магазин":"Do‘kon","Корзина":"Savatcha","Бонусы":"Bonuslar","Профиль":"Profil","Админ":"Admin",
+  "Закрыть":"Yopish","ЦВЕТ · ":"RANG · ","РАЗМЕР · EU":"O‘LCHAM · EU","Добавить в корзину":"Savatchaga qo‘shish",
+  "Заказы":"Buyurtmalar","Товары":"Mahsulotlar","Статистика":"Statistika","Рассылка":"Xabarnoma","Администраторы":"Administratorlar",
+  "Не удалось загрузить данные":"Ma’lumotlarni yuklab bo‘lmadi","Товар сохранён":"Mahsulot saqlandi",
+  "Не удалось сохранить товар":"Mahsulotni saqlab bo‘lmadi","QADAM · УПРАВЛЕНИЕ":"QADAM · BOSHQARUV",
+  "Владелец":"Egasi","Администратор":"Administrator","Назад":"Orqaga","Новый":"Yangi",
+  "Подтверждён":"Tasdiqlangan","Отправлен":"Yuborilgan","Отменён":"Bekor qilingan",
+  "Заказов пока нет.":"Hozircha buyurtmalar yo‘q.","Добавить товар":"Mahsulot qo‘shish",
+  "Новый товар":"Yangi mahsulot","Редактировать товар":"Mahsulotni tahrirlash","Название":"Nomi","Описание":"Tavsif",
+  "Цена (сум)":"Narxi (so‘m)","Категория":"Toifa","Фото товара":"Mahsulot rasmi","Или URL изображения":"Yoki rasm URL manzili",
+  "Цвета, через запятую":"Ranglar (vergul bilan)","Размеры, через запятую":"O‘lchamlar (vergul bilan)",
+  "Есть в наличии и показывать в магазине":"Mavjud va do‘konda ko‘rsatish","Демонстрационный товар":"Namoyish mahsuloti",
+  "Отмена":"Bekor qilish","Сохраняем…":"Saqlanmoqda…","Сохранить":"Saqlash","В наличии":"Mavjud","Скрыт":"Yashirilgan",
+  "Изменить":"O‘zgartirish","Убрать из каталога":"Katalogdan olib tashlash","Управление бонусами":"Bonuslarni boshqarish",
+  "Зачисляйте или списывайте бонусы вручную по Telegram ID. Возврат заказа сам по себе бонусный баланс не меняет. Каждая операция сохраняется в истории пользователя.":"Telegram ID orqali bonuslarni qo‘lda qo‘shing yoki yeching. Buyurtma qaytarilishi bonus balansini avtomatik o‘zgartirmaydi. Har bir amal tarixda saqlanadi.",
+  "Проверьте Telegram ID, сумму и причину операции":"Telegram ID, summa va sababni tekshiring",
+  "зачислить":"qo‘shish","списать":"yechish","Telegram ID пользователя":"Foydalanuvchi Telegram ID raqami",
+  "Действие":"Amal","Зачислить бонусы":"Bonus qo‘shish","Списать бонусы":"Bonus yechish",
+  "Сумма (сум)":"Summa (so‘m)","Причина операции":"Amal sababi","Применить изменение":"O‘zgarishni qo‘llash",
+  "Все заказы":"Barcha buyurtmalar","Новые заказы":"Yangi buyurtmalar","Оплаченная выручка":"To‘langan tushum",
+  "Только подтверждённые оплаты":"Faqat tasdiqlangan to‘lovlar","Товары в каталоге":"Katalogdagi mahsulotlar",
+  "Всего пользователей бота":"Bot foydalanuvchilari","Уникальные Telegram-аккаунты":"Noyob Telegram akkauntlari",
+  "Рассылка пользователям":"Foydalanuvchilarga xabar yuborish",
+  "Сообщение получат пользователи, которые запускали бота или открывали Mini App. Telegram может не доставить сообщение тем, кто заблокировал бота.":"Xabar botni ishga tushirgan yoki Mini App’ni ochgan foydalanuvchilarga yuboriladi. Botni bloklaganlarga Telegram xabar yetkazmasligi mumkin.",
+  "Введите текст рассылки":"Xabar matnini kiriting","Текст сообщения":"Xabar matni","Фото (необязательно)":"Rasm (ixtiyoriy)",
+  "Отправляем…":"Yuborilmoqda…","Отправить всем":"Barchaga yuborish",
+  "Владелец и не более двух дополнительных администраторов. Только владелец может менять этот список.":"Egasi va ko‘pi bilan ikkita qo‘shimcha administrator. Ro‘yxatni faqat egasi o‘zgartirishi mumkin.",
+  "Добавить":"Qo‘shish","Удалить":"O‘chirish","Место ":"O‘rin ","Оплата: ":"To‘lov: ",
+  "подтверждена":"tasdiqlangan","ожидает оплаты · не оплачено":"to‘lov kutilmoqda · to‘lanmagan",
+  "возвращена":"qaytarilgan","не подтверждена":"tasdiqlanmagan",
+  "Копировать":"Nusxalash","Ссылка скопирована":"Havola nusxalandi",
+};
+function translateValue(value: string, language: Language): string {
+  if (language === "ru") return value;
+  if (uzText[value]) return uzText[value];
+  for (const [ru, uz] of Object.entries(uzText)) {
+    if (value.startsWith(ru)) return uz + value.slice(ru.length);
+  }
+  return value;
+}
+function Localized({ language, children }: { language: Language; children: React.ReactNode }) {
+  function walk(node: React.ReactNode): React.ReactNode {
+    if (typeof node === "string") return translateValue(node, language);
+    if (Array.isArray(node)) return node.map((child, index) => <Fragment key={index}>{walk(child)}</Fragment>);
+    if (isValidElement<{ children?: React.ReactNode }>(node)) {
+      const props = { ...node.props } as Record<string, unknown>;
+      for (const key of ["placeholder", "aria-label", "title"]) {
+        if (typeof props[key] === "string") props[key] = translateValue(props[key] as string, language);
+      }
+      if ("children" in props) props.children = walk(props.children as React.ReactNode);
+      return cloneElement(node, props);
+    }
+    return node;
+  }
+  return <>{walk(children)}</>;
+}
+
 type Page = "shop" | "cart" | "bonuses" | "profile" | "admin";
 type AdminTab = "orders" | "products" | "stats" | "admins" | "broadcast" | "bonuses";
 
@@ -120,6 +225,8 @@ function App() {
   const [referral, setReferral] = useState<ReferralProfile | null>(null);
   const [bonusToUse, setBonusToUse] = useState(0);
   const [page, setPage] = useState<Page>("shop");
+  const [language, setLanguage] = useState<Language>(() => localStorage.getItem("qadam-language") === "uz" ? "uz" : "ru");
+  const [heroIndex, setHeroIndex] = useState(0);
   const [activeCategory, setActiveCategory] = useState<string>("Все");
   const [search, setSearch] = useState("");
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
@@ -147,6 +254,14 @@ function App() {
   useEffect(() => {
     localStorage.setItem("sol-cart", JSON.stringify(cart));
   }, [cart]);
+
+  useEffect(() => { localStorage.setItem("qadam-language", language); }, [language]);
+  const heroProducts = products.filter((product) => product.is_visible && product.image_url).slice(0, 4);
+  useEffect(() => {
+    if (heroProducts.length < 2) return;
+    const timer = window.setInterval(() => setHeroIndex((index) => (index + 1) % heroProducts.length), 4200);
+    return () => window.clearInterval(timer);
+  }, [heroProducts.length]);
 
   useEffect(() => {
     if (!notice) return;
@@ -302,12 +417,13 @@ function App() {
   ];
 
   return (
-    <main className="app-shell">
+    <Localized language={language}><main className="app-shell">
       <header className="topbar">
         <button className="brand" onClick={() => setPage("shop")} aria-label="QADAM — магазин">
           QADAM<span>.</span>
         </button>
         <span className="topbar-caption">МУЖСКАЯ ОБУВЬ · ТАШКЕНТ</span>
+        <button className="language-toggle" onClick={() => setLanguage((current) => current === "ru" ? "uz" : "ru")} aria-label="Русский / O‘zbekcha">{language === "ru" ? "UZ" : "RU"}</button>
         <button className="header-cart" onClick={() => setPage("cart")} aria-label={`Корзина, ${itemCount} товаров`}>
           <Icon name="bag" size={19} /><b>{itemCount}</b>
         </button>
@@ -315,10 +431,18 @@ function App() {
 
       {page === "shop" && (
         <section className="shop-page page-content">
-          <div className="shop-heading">
-            <p className="eyebrow"><span /> КОЛЛЕКЦИЯ ДЛЯ КАЖДОГО ДНЯ</p>
-            <h1>Найди свою<br /><em>пару.</em></h1>
-            <p className="shop-subtitle">Современная мужская обувь.<br />Выбирай свой ритм.</p>
+          <div className="hero-card">
+            <div className="hero-copy">
+              <p className="eyebrow"><span /> КОЛЛЕКЦИЯ ДЛЯ КАЖДОГО ДНЯ</p>
+              <h1>Найди свою<br /><em>пару.</em></h1>
+              <p className="shop-subtitle">Современная мужская обувь.<br />Выбирай свой ритм.</p>
+              <span className="hero-progress"><i style={{ width: `${heroProducts.length ? ((heroIndex + 1) / heroProducts.length) * 100 : 0}%` }} /></span>
+            </div>
+            <div className="hero-visual" aria-hidden="true">
+              {heroProducts.map((product, index) => <img key={product.id} src={product.image_url} alt="" className={index === heroIndex ? "hero-product active" : "hero-product"} />)}
+              <div className="hero-glow" />
+              <span className="hero-product-count">{heroProducts.length ? String(heroIndex + 1).padStart(2,"0") : "Q"} / {String(heroProducts.length).padStart(2,"0")}</span>
+            </div>
           </div>
           <label className="search-box">
             <Icon name="search" size={19} />
@@ -356,7 +480,7 @@ function App() {
                 <article className="product-card" key={product.id}>
                   <button className="product-image" onClick={() => openProduct(product)} aria-label={`Подробнее: ${product.name}`}>
                     {product.image_url ? <img src={product.image_url} alt={product.name} loading="lazy" /> : <div className="image-placeholder">QADAM</div>}
-                    <span className="product-tag">{product.category}</span>
+                    <span className="product-tag">{translateValue(product.category, language)}</span>
                     <span className="image-arrow"><Icon name="arrow" size={16} /></span>
                   </button>
                   <div className="product-meta">
@@ -515,7 +639,7 @@ function App() {
               <div className="catalog-heading"><h2>История заказов</h2></div>
               {ordersLoading ? <div className="empty-state">Загружаем заказы...</div> : orders.length ? (
                 <div className="order-history">
-                  {orders.map((order) => <OrderCard key={order.id} order={order} />)}
+                  {orders.map((order) => <OrderCard key={order.id} order={order} language={language} />)}
                 </div>
               ) : <div className="empty-state">Пока заказов нет.</div>}
             </>
@@ -528,6 +652,7 @@ function App() {
       {page === "admin" && session?.is_admin && (
         <AdminPanel
           session={session}
+          language={language}
           onBack={() => setPage("shop")}
           onNotice={setNotice}
           onProductsChanged={() => api.products().then(setProducts).catch((error: Error) => setNotice(error.message))}
@@ -552,7 +677,7 @@ function App() {
             <button className="close-button" onClick={() => setSelectedProduct(null)} aria-label="Закрыть"><Icon name="close" /></button>
             <div className="sheet-image">{selectedProduct.image_url && <img src={selectedProduct.image_url} alt={selectedProduct.name} />}</div>
             <div className="sheet-content">
-              <div className="eyebrow muted">{selectedProduct.category}</div>
+              <div className="eyebrow muted">{translateValue(selectedProduct.category, language)}</div>
               <h2>{selectedProduct.name}</h2>
               <p>{selectedProduct.description}</p>
               <strong className="sheet-price">{formatPrice(selectedProduct.price)}</strong>
@@ -582,15 +707,15 @@ function App() {
           </section>
         </div>
       )}
-      {notice && <div className="toast" role="status">{notice}</div>}
-    </main>
+      {notice && <div className="toast" role="status">{translateValue(notice, language)}</div>}
+    </main></Localized>
   );
 }
 
-function OrderCard({ order }: { order: StoreOrder }) {
+function OrderCard({ order, language }: { order: StoreOrder; language: Language }) {
   const statusLabels = { new: "Новый", confirmed: "Подтверждён", shipped: "Отправлен", cancelled: "Отменён" };
   return (
-    <article className="history-card">
+    <Localized language={language}><article className="history-card">
       <div className="history-heading"><strong>Заказ №{order.id}</strong><span>{new Date(order.created_at).toLocaleDateString("ru-RU")}</span></div>
       <ul className="order-items">
         {order.items.map((item, index) => (
@@ -602,17 +727,19 @@ function OrderCard({ order }: { order: StoreOrder }) {
       </ul>
       <div className="history-summary"><span>{statusLabels[order.status as keyof typeof statusLabels] ?? order.status}</span><b>{formatPrice(order.total_amount)}</b></div>
       <div className="payment-status">Оплата: {order.payment_status === "paid" ? "подтверждена" : "ожидает оплаты · не оплачено"}</div>
-    </article>
+    </article></Localized>
   );
 }
 
 function AdminPanel({
   session,
+  language,
   onBack,
   onNotice,
   onProductsChanged,
 }: {
   session: SessionInfo;
+  language: Language;
   onBack: () => void;
   onNotice: (message: string) => void;
   onProductsChanged: () => void;
@@ -681,7 +808,7 @@ function AdminPanel({
   }
 
   return (
-    <section className="page-content inner-page admin-page">
+    <Localized language={language}><section className="page-content inner-page admin-page">
       <div className="admin-title">
         <button className="icon-button" onClick={onBack} aria-label="Назад"><Icon name="back" /></button>
         <div><p className="eyebrow"><span /> QADAM · УПРАВЛЕНИЕ</p><h1>Админ.</h1></div>
@@ -749,7 +876,7 @@ function AdminPanel({
             {products.map((product) => (
               <article className={`product-admin-row ${!product.is_visible ? "is-hidden" : ""}`} key={product.id}>
                 <div className="cart-thumb">{product.image_url && <img src={product.image_url} alt="" />}</div>
-                <div className="product-admin-info"><strong>{product.name}</strong><span>{formatPrice(product.price)} · {product.category} · {product.is_visible ? "В наличии" : "Скрыт"}</span></div>
+                <div className="product-admin-info"><strong>{product.name}</strong><span>{formatPrice(product.price)} · {translateValue(product.category, language)} · {product.is_visible ? "В наличии" : "Скрыт"}</span></div>
                 <button className="text-button" onClick={() => setEditing(product.id)}>Изменить</button>
                 {product.is_visible && <button className="icon-button danger-button" onClick={async () => {
                   try { await api.deleteProduct(product.id); await refresh(); onProductsChanged(); onNotice("Товар убран из каталога"); }
@@ -844,7 +971,7 @@ function AdminPanel({
           }}>Удалить</button></div>)}
         </section>
       )}
-    </section>
+    </section></Localized>
   );
 }
 
