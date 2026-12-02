@@ -146,6 +146,10 @@ def _reverse_referral_reward(db: Session, order: StoreOrder, reason: str) -> Non
 
 
 def _release_unpaid_order(db: Session, order: StoreOrder) -> None:
+    # A refund is not an unpaid-order failure. Refunds must never change bonus
+    # balances automatically; admins review and adjust them manually.
+    if order.payment_status == "refunded":
+        return
     _restore_order_bonus(db, order)
     if order.discount_amount:
         profile = db.scalar(
@@ -161,8 +165,6 @@ def _release_unpaid_order(db: Session, order: StoreOrder) -> None:
         ).limit(1))
         if profile is not None and other_paid_discount is None:
             profile.discount_used = False
-    if order.payment_status == "refunded":
-        _reverse_referral_reward(db, order, "Отмена бонуса после полного возврата")
 
 
 def _apply_paid_order(db: Session, order: StoreOrder) -> None:
