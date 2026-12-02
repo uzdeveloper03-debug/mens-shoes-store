@@ -13,25 +13,6 @@ from sqlalchemy import select
 
 dp = Dispatcher()
 
-WELCOME_TEXT = """👟 Добро пожаловать в QADAM SHOP!
-
-Рады видеть вас! 💚
-
-Здесь начинается ваш путь к идеальной паре обуви.
-
-🔥 В нашем магазине вас ждут:
-• Стильные кроссовки и обувь
-• Актуальные модели
-• Удобный выбор и оформление заказа
-• Быстрая связь с поддержкой
-
-🛍 Выбирайте свою пару, оформляйте заказ и шагайте с комфортом!
-
-QADAM SHOP — твой стиль начинается с первого шага! 💚
-
-👇 Выберите нужный раздел в меню ниже."""
-
-
 def remember_user(message: Message, referral_code: str | None = None) -> None:
     user = message.from_user
     if user is None:
@@ -96,7 +77,6 @@ async def start(message: Message, bot: Bot):
         chat_id=message.chat.id,
         from_chat_id=settings.telegram_media_chat_id,
         message_id=8,
-        caption=WELCOME_TEXT,
         reply_markup=keyboard,
     )
 
